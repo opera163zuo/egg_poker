@@ -1,9 +1,9 @@
 package gui
 
 import (
+	"fmt"
 	"image/color"
 	"strconv"
-	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -57,9 +57,13 @@ func (g *GUI) tableInnerBounds() Rect {
 }
 
 func (g *GUI) southHandY() int {
-	table := g.tableOuterBounds()
 	_, cardH := g.sc.CardPhysSize()
-	return table.Y + table.H - cardH - g.sc.PXAbsolute(18)
+	return g.sc.OffY + g.sc.GameH - cardH - g.sc.PXAbsolute(8)
+}
+
+func (g *GUI) southControlsY() int {
+	_, panelH := g.seatLabelSize()
+	return g.southHandY() - panelH - g.sc.PXAbsolute(22)
 }
 
 func (g *GUI) textWidth(s string) int {
@@ -149,6 +153,7 @@ func drawRoundedPanel(screen *ebiten.Image, rect Rect, radius, border int, fill,
 func (g *GUI) drawScene(screen *ebiten.Image, view baseui.TableView, selected map[int]bool) {
 	g.drawRoomBackdrop(screen)
 	g.drawTableSurface(screen)
+	g.drawProgressBanner(screen, view)
 	g.drawTableHUD(screen, view)
 	if view.Phase != baseui.PhaseWelcome {
 		g.drawStatusRibbon(screen, view, selected)
@@ -235,10 +240,14 @@ func (g *GUI) drawTableSurface(screen *ebiten.Image) {
 }
 
 func (g *GUI) drawTableHUD(screen *ebiten.Image, view baseui.TableView) {
-	inner := g.tableInnerBounds()
-	chipY := inner.Y + g.sc.PXAbsolute(18)
-	x := inner.X + g.sc.PXAbsolute(34)
-	gap := g.sc.PXAbsolute(10)
+	table := g.tableOuterBounds()
+	cellW := g.sc.PXAbsolute(86)
+	cellH := g.sc.PXAbsolute(22)
+	gapX := g.sc.PXAbsolute(7)
+	gapY := g.sc.PXAbsolute(5)
+	totalW := cellW*2 + gapX
+	startX := table.X + table.W - g.sc.PXAbsolute(6) - totalW
+	startY := table.Y + g.sc.PXAbsolute(4)
 
 	chips := []struct {
 		text   string
@@ -246,38 +255,72 @@ func (g *GUI) drawTableHUD(screen *ebiten.Image, view baseui.TableView) {
 		border color.RGBA
 	}{
 		{text: "主牌 " + g.trumpStatusText(view), fill: tintWithAlpha(panelMutedColor, 0xf0), border: tintWithAlpha(panelBorderColor, 0xb8)},
-		{text: "叫主 " + g.bidderStatusText(view), fill: tintWithAlpha(seatBadgeColor, 0xf0), border: tintWithAlpha(seatBidderColor, 0xb8)},
-		{text: "己级 " + g.levelStatusText(view.DealerLevel), fill: tintWithAlpha(color.RGBA{0x39, 0x28, 0x16, 0xf0}, 0xf0), border: tintWithAlpha(seatDealerColor, 0xb8)},
-		{text: "敌级 " + g.levelStatusText(view.OpponentLevel), fill: tintWithAlpha(color.RGBA{0x1f, 0x23, 0x34, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0x8b, 0xa9, 0xd9, 0xb8}, 0xb8)},
+		{text: "主家 " + g.dealerStatusText(view), fill: tintWithAlpha(seatBadgeColor, 0xf0), border: tintWithAlpha(seatBidderColor, 0xb8)},
+		{text: "当前 " + g.levelStatusText(view.DealerLevel), fill: tintWithAlpha(color.RGBA{0x39, 0x28, 0x16, 0xf0}, 0xf0), border: tintWithAlpha(seatDealerColor, 0xb8)},
+		{text: "第 " + g.scoreStatusText(view.HandNumber) + " 局", fill: tintWithAlpha(color.RGBA{0x18, 0x24, 0x29, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0x8c, 0xa9, 0xae, 0xb8}, 0xb8)},
+		{text: "我方 " + g.levelStatusText(view.MyTeamLevel), fill: tintWithAlpha(color.RGBA{0x1f, 0x23, 0x34, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0x8b, 0xa9, 0xd9, 0xb8}, 0xb8)},
+		{text: "敌方 " + g.levelStatusText(view.EnemyTeamLevel), fill: tintWithAlpha(color.RGBA{0x1f, 0x23, 0x34, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0xd9, 0x9a, 0x8b, 0xb8}, 0xb8)},
 		{text: "闲分 " + g.scoreStatusText(view.NonDealerScore), fill: tintWithAlpha(color.RGBA{0x2c, 0x20, 0x16, 0xf0}, 0xf0), border: tintWithAlpha(hiliteColor, 0xb0)},
 		{text: "第 " + g.scoreStatusText(view.TrickCount+1) + " 墩", fill: tintWithAlpha(color.RGBA{0x18, 0x24, 0x29, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0x8c, 0xa9, 0xae, 0xb8}, 0xb8)},
 	}
 
-	for _, chip := range chips {
-		w := g.textWidth(chip.text) + g.sc.PXAbsolute(26)
-		h := g.sc.PXAbsolute(24)
-		drawRoundedPanel(screen, Rect{X: x, Y: chipY, W: w, H: h},
+	for i, chip := range chips {
+		col := i % 2
+		row := i / 2
+		x := startX + col*(cellW+gapX)
+		y := startY + row*(cellH+gapY)
+		drawRoundedPanel(screen, Rect{X: x, Y: y, W: cellW, H: cellH},
 			g.sc.PXAbsolute(10), 1, chip.fill, chip.border)
-		textY := chipY + h/2 + int(g.sc.FontSize()*0.28)
-		g.physText(screen, chip.text, x+g.sc.PXAbsolute(12), textY, color.White)
-		x += w + gap
+		textX := x + (cellW-g.textWidth(chip.text))/2
+		textY := y + cellH/2 + int(g.sc.FontSize()*0.28)
+		g.physText(screen, chip.text, textX, textY, color.White)
 	}
 }
 
-func (g *GUI) drawStatusRibbon(screen *ebiten.Image, view baseui.TableView, selected map[int]bool) {
-	text := g.statusLine(view, selected)
-	if strings.TrimSpace(text) == "" {
+func (g *GUI) drawProgressBanner(screen *ebiten.Image, view baseui.TableView) {
+	if view.Phase == baseui.PhaseWelcome {
 		return
 	}
-	w := minInt(g.sc.PXAbsolute(470), g.textWidth(text)+g.sc.PXAbsolute(34))
-	h := g.sc.PXAbsolute(28)
-	x := g.sc.PX(RefWidth/2) - w/2
-	y := g.sc.PX(408)
+	x := g.sc.PX(18)
+	y := g.sc.PX(RefMenuBarH + 4)
+	w := g.sc.PXAbsolute(500)
+	h := g.sc.PXAbsolute(42)
+	text := fmt.Sprintf("升级进度  第%d局  主家 %s  我方 %s  敌方 %s  当前打 %s",
+		view.HandNumber,
+		g.dealerStatusText(view),
+		g.levelStatusText(view.MyTeamLevel),
+		g.levelStatusText(view.EnemyTeamLevel),
+		g.levelStatusText(view.DealerLevel))
 	drawRoundedPanel(screen, Rect{X: x, Y: y, W: w, H: h},
-		g.sc.PXAbsolute(12), 1, statusRibbonFill, statusRibbonBorder)
-	textX := x + (w-g.textWidth(text))/2
-	textY := y + h/2 + int(g.sc.FontSize()*0.3)
-	g.physText(screen, text, textX, textY, color.White)
+		g.sc.PXAbsolute(8), 1,
+		tintWithAlpha(color.RGBA{0x08, 0x12, 0x19, 0xee}, 0xee),
+		tintWithAlpha(hiliteColor, 0xcc))
+	g.physText(screen, text,
+		x+g.sc.PXAbsolute(10),
+		y+g.sc.PXAbsolute(16),
+		color.White)
+	if view.LastResult != "" {
+		g.physText(screen, "上局 "+shortenRunes(view.LastResult, 42),
+			x+g.sc.PXAbsolute(10),
+			y+g.sc.PXAbsolute(34),
+			hiliteColor)
+	}
+}
+
+func shortenRunes(s string, limit int) string {
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	if limit <= 1 {
+		return string(runes[:limit])
+	}
+	return string(runes[:limit-1]) + "..."
+}
+
+func (g *GUI) drawStatusRibbon(screen *ebiten.Image, view baseui.TableView, selected map[int]bool) {
+	// Intentionally disabled: the dynamic prompt ribbon competed with cards,
+	// buttons, and the bid selector. Core prompts still use buttons/messages.
 }
 
 func (g *GUI) drawCardRowCentered(screen *ebiten.Image, cards []baseui.CardView, centerX, y, gap int) {
@@ -294,6 +337,10 @@ func (g *GUI) drawCardRowCentered(screen *ebiten.Image, cards []baseui.CardView,
 }
 
 func (g *GUI) trumpStatusText(view baseui.TableView) string {
+	if (view.BidderDirection == "" || view.BidderDirection == "---") &&
+		view.Phase == baseui.PhaseBidding && len(view.Buttons) == 0 {
+		return "未定"
+	}
 	switch view.BidderSuitSymbol {
 	case "":
 		return "未定"
@@ -309,6 +356,25 @@ func (g *GUI) bidderStatusText(view baseui.TableView) string {
 		return "未亮"
 	}
 	return view.BidderDirection
+}
+
+func (g *GUI) dealerStatusText(view baseui.TableView) string {
+	if view.Dealer == "" {
+		return "未定"
+	}
+	return shortStatusName(view.Dealer)
+}
+
+func shortStatusName(name string) string {
+	for i, r := range name {
+		if r == '(' || r == '（' {
+			if i == 0 {
+				return ""
+			}
+			return name[:i]
+		}
+	}
+	return name
 }
 
 func (g *GUI) levelStatusText(level string) string {

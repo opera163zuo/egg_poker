@@ -72,7 +72,13 @@ func CanBid(player *Player, level Rank) []Bid {
 		}
 	}
 
-	for suit, count := range suitLevelCount {
+	levelSuits := []Suit{SuitSpade, SuitHeart, SuitDiamond, SuitClub}
+	if level == RankSmallJoker || level == RankBigJoker {
+		levelSuits = []Suit{SuitJoker}
+	}
+
+	for _, suit := range levelSuits {
+		count := suitLevelCount[suit]
 		if count >= 1 {
 			bids = append(bids, Bid{
 				Type:     BidSingleLevel,
@@ -105,28 +111,6 @@ func CanBid(player *Player, level Rank) []Bid {
 				Priority: BidPriority(BidQuadLevel),
 			})
 		}
-	}
-
-	// Check for pair of jokers
-	smallJokerCount := 0
-	bigJokerCount := 0
-	for _, c := range player.Hand {
-		if c.Rank == RankSmallJoker {
-			smallJokerCount++
-		}
-		if c.Rank == RankBigJoker {
-			bigJokerCount++
-		}
-	}
-
-	// Pair of same joker type (2 small or 2 big) counts as pair of jokers
-	if smallJokerCount >= 2 || bigJokerCount >= 2 {
-		bids = append(bids, Bid{
-			Type:     BidPairJoker,
-			Suit:     SuitJoker,
-			Player:   player.Position,
-			Priority: BidPriority(BidPairJoker),
-		})
 	}
 
 	return bids
@@ -219,10 +203,10 @@ func (bp *BidPhase) humanBid(player *Player, validBids []Bid) {
 
 func (bp *BidPhase) aiBid(player *Player, validBids []Bid) {
 	for _, bid := range validBids {
-		if bid.Type == BidPairJoker {
+		if bid.Type == BidQuadLevel {
 			bp.currentBid = &bid
 			bp.bidHistory = append(bp.bidHistory, bid)
-			fmt.Printf("%s 亮主：对王(无主)\n", formatPosition(player.Position))
+			fmt.Printf("%s 亮主：%s %s\n", formatPosition(player.Position), bid.Type.String(), bid.Suit.String())
 			return
 		}
 	}

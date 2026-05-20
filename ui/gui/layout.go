@@ -32,21 +32,21 @@ const (
 	RefTableW = 506
 	RefTableH = 346
 
-	// 南家手牌（底部）
+	// 下方玩家手牌（底部）
 	RefSouthHandX   = 32
 	RefSouthHandY   = 396
 	RefSouthHandGap = 14
 
-	// 北家手牌（顶部）
+	// 上方玩家手牌（顶部）
 	RefNorthHandY   = 86
 	RefNorthHandGap = 9
 
-	// 西家手牌（左侧）
+	// 左方玩家手牌（左侧）
 	RefWestHandX   = 16
 	RefWestHandY   = 175
 	RefWestHandGap = 3
 
-	// 东家手牌（右侧，随牌桌左移）
+	// 右方玩家手牌（右侧，随牌桌左移）
 	RefEastHandX   = 478
 	RefEastHandY   = 223
 	RefEastHandGap = 3

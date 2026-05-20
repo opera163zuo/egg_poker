@@ -134,6 +134,7 @@ func (c Card) Points() int {
 		return 0
 	}
 }
+
 // NewDeck creates a full four-deck set (216 cards)
 func NewDeck() []Card {
 	deck := make([]Card, 0, 216)
@@ -272,13 +273,11 @@ func GroupBySuit(cards []Card, trumpSuit Suit, level Rank) map[Suit][]Card {
 	return groups
 }
 
-// RankLevel converts an integer level (2-14 representing 2-A) to a Rank
+// RankLevel converts an integer level to a Rank.
+// Supported level progression is 2-A.
 func RankLevel(level int) Rank {
-	if level >= 3 && level <= 14 {
+	if level >= int(Rank2) && level <= int(RankA) {
 		return Rank(level)
-	}
-	if level == 15 {
-		return RankA // A level
 	}
 	return Rank2
 }
@@ -312,21 +311,35 @@ func LevelFromRank(r Rank) int {
 		return 13
 	case RankA:
 		return 14
+	case RankSmallJoker:
+		return 15
+	case RankBigJoker:
+		return 16
 	default:
 		return int(r)
 	}
 }
 
-// NextLevel returns the next level rank after the given one
-// Level progression: 2,3,4,5,6,7,8,9,10,J,Q,K,A (then game won)
+// NextLevel returns the next level rank after the given one.
+// Level progression: 2,3,4,5,6,7,8,9,10,J,Q,K,A,then game won.
 func NextLevel(current Rank) Rank {
-	if current >= RankA {
+	switch current {
+	case RankGameWon:
 		return RankGameWon
+	case RankA:
+		return RankGameWon
+	default:
+		if current >= Rank2 && current < RankA {
+			return current + 1
+		}
+		return Rank2
 	}
-	return current + 1
 }
 
 // LevelDisplayName returns the display name for a level
 func LevelDisplayName(level Rank) string {
+	if level >= RankGameWon {
+		return "已通关"
+	}
 	return level.String()
 }

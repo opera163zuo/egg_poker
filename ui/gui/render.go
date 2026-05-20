@@ -28,7 +28,6 @@ var (
 	cardBackColor       = color.RGBA{0x2c, 0x4f, 0x94, 0xff}
 	outlineColor        = color.RGBA{0x22, 0x22, 0x22, 0xff}
 	hiliteColor         = color.RGBA{0xff, 0xd6, 0x54, 0xff}
-	tractorColor        = color.RGBA{0x6e, 0xc7, 0xff, 0xa0}
 	trumpGroupColor     = color.RGBA{0x12, 0x25, 0x42, 0xb8}
 	suitGroupColor      = color.RGBA{0x0d, 0x17, 0x22, 0x74}
 	messageBgColor      = color.RGBA{0x0d, 0x17, 0x22, 0xdd}
@@ -78,7 +77,7 @@ func (g *GUI) physTextBadge(dst *ebiten.Image, s string, x, y, padX, padY int,
 	g.physText(dst, s, x, y, textColor)
 }
 
-// southSlot 南家牌槽位（物理坐标）
+// southSlot 下方玩家牌槽位（物理坐标）
 type southSlot struct {
 	idx int
 	x   int
@@ -106,37 +105,27 @@ func (g *GUI) drawInfoBar(screen *ebiten.Image, view baseui.TableView, selected 
 	blackBorder := color.RGBA{0x00, 0x00, 0x00, 0xff}
 	redText := color.RGBA{0xcc, 0x00, 0x00, 0xff}
 	blueText := color.RGBA{0x00, 0x00, 0xaa, 0xff}
-	blackText := color.RGBA{0x00, 0x00, 0x00, 0xff}
 
-	bidderText := view.BidderDirection
-	if bidderText == "" || bidderText == "---" {
-		bidderText = "—"
+	dealerText := shortStatusName(view.Dealer)
+	if dealerText == "" {
+		dealerText = "未定"
 	}
-	bidderColor := blackText
-	if view.IsMyTeamBidder && view.BidderDirection != "---" {
-		bidderColor = redText
-	}
-	suitSymbol := view.BidderSuitSymbol
-	if suitSymbol == "" {
-		suitSymbol = "—"
-	}
-	suitColor := blackText
-	if suitSymbol == "♦" || suitSymbol == "♥" {
-		suitColor = redText
-	}
-	g.drawBidderStatusCell(screen, boxX, y, cellW, cellH,
-		bidderText, bidderColor, suitSymbol, suitColor, whiteBg, blackBorder)
+	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, "主家"+dealerText, redText, whiteBg, blackBorder)
 	y += cellH + gap
 
-	levelText := "己家" + view.DealerLevel
+	levelText := "本局" + view.DealerLevel
 	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, levelText, redText, whiteBg, blackBorder)
 	y += cellH + gap
 
-	opponentLevel := view.OpponentLevel
-	if opponentLevel == "" {
-		opponentLevel = view.DealerLevel
+	myLevel := view.MyTeamLevel
+	if myLevel == "" {
+		myLevel = view.DealerLevel
 	}
-	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, "敌家"+opponentLevel, blueText, whiteBg, blackBorder)
+	enemyLevel := view.EnemyTeamLevel
+	if enemyLevel == "" {
+		enemyLevel = view.OpponentLevel
+	}
+	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, "我方"+myLevel+" 敌"+enemyLevel, blueText, whiteBg, blackBorder)
 	y += cellH + gap
 
 	scoreText := fmt.Sprintf("%d分", view.NonDealerScore)
@@ -198,6 +187,12 @@ func (g *GUI) statusLine(view baseui.TableView, selected map[int]bool) string {
 	case baseui.PhaseDealing:
 		return "发牌中..."
 	case baseui.PhaseBidding:
+		if msg := strings.ReplaceAll(strings.TrimSpace(view.Message), "\n", " "); msg != "" {
+			return msg
+		}
+		if len(view.BidChoices) == 0 {
+			return "叫主阶段，等待玩家亮主..."
+		}
 		return "请选择亮主花色 / 反主 / B确认 P不亮"
 	case baseui.PhaseDiscard:
 		return fmt.Sprintf("请垫底牌（已选 %d/8） / Enter 扣底", len(selected))
@@ -223,74 +218,85 @@ func (g *GUI) statusLine(view baseui.TableView, selected map[int]bool) string {
 func (g *GUI) drawNorth(screen *ebiten.Image, view baseui.TableView) {
 	pv := view.Players[2]
 	table := g.tableOuterBounds()
-	panelW := g.sc.PXAbsolute(118)
+	panelW, _ := g.seatLabelSize()
 	labelX := table.X + table.W/2 - panelW/2
-	labelY := table.Y + g.sc.PXAbsolute(12)
+	labelY := table.Y + g.sc.PXAbsolute(4)
 	g.drawSeatLabelPhys(screen, pv, labelX, labelY)
-
-	cardW, _ := g.sc.CardPhysSize()
-	visible := minInt(pv.HandCount, 12)
-	gap := g.sc.PXAbsolute(RefNorthHandGap)
-	totalW := cardW
-	if visible > 1 {
-		totalW += (visible - 1) * gap
-	}
-	startX := table.X + table.W/2 - totalW/2
-	cardY := labelY + g.sc.PXAbsolute(34)
-	for i := 0; i < visible; i++ {
-		g.drawCardPhys(screen, startX+i*gap, cardY,
-			baseui.CardView{Label: "", FaceUp: false}, false, 1)
-	}
 }
 
 func (g *GUI) drawWest(screen *ebiten.Image, view baseui.TableView) {
 	pv := view.Players[1]
 	table := g.tableOuterBounds()
-	panelX := table.X + g.sc.PXAbsolute(18)
-	panelY := table.Y + table.H/2 - g.sc.PXAbsolute(68)
-	g.drawSeatLabelPhys(screen, pv, panelX, panelY)
-
-	_, cardH := g.sc.CardPhysSize()
-	visible := minInt(pv.HandCount, 10)
-	gap := g.sc.PXAbsolute(RefWestHandGap)
-	totalH := cardH
-	if visible > 1 {
-		totalH += (visible - 1) * gap
-	}
-	startY := table.Y + table.H/2 - totalH/2 + g.sc.PXAbsolute(12)
-	cardX := table.X + g.sc.PXAbsolute(30)
-	for i := 0; i < visible; i++ {
-		g.drawCardPhys(screen, cardX, startY+i*gap,
-			baseui.CardView{FaceUp: false}, false, 1)
-	}
+	_, panelH := g.verticalSeatLabelSize()
+	panelX := table.X + g.sc.PXAbsolute(6)
+	panelY := table.Y + table.H/2 - panelH/2
+	g.drawSeatLabelVerticalPhys(screen, pv, panelX, panelY)
 }
 
 func (g *GUI) drawEast(screen *ebiten.Image, view baseui.TableView) {
 	pv := view.Players[3]
 	table := g.tableOuterBounds()
-	panelW := g.sc.PXAbsolute(118)
-	panelX := table.X + table.W - panelW - g.sc.PXAbsolute(18)
-	panelY := table.Y + table.H/2 - g.sc.PXAbsolute(68)
-	g.drawSeatLabelPhys(screen, pv, panelX, panelY)
+	panelW, panelH := g.verticalSeatLabelSize()
+	panelX := table.X + table.W - panelW - g.sc.PXAbsolute(6)
+	panelY := table.Y + table.H/2 - panelH/2
+	g.drawSeatLabelVerticalPhys(screen, pv, panelX, panelY)
+}
 
-	cardW, cardH := g.sc.CardPhysSize()
-	visible := minInt(pv.HandCount, 10)
-	gap := g.sc.PXAbsolute(RefEastHandGap)
-	totalH := cardH
-	if visible > 1 {
-		totalH += (visible - 1) * gap
-	}
-	startY := table.Y + table.H/2 - totalH/2 + g.sc.PXAbsolute(12)
-	cardX := table.X + table.W - cardW - g.sc.PXAbsolute(30)
-	for i := 0; i < visible; i++ {
-		g.drawCardPhys(screen, cardX, startY+i*gap,
-			baseui.CardView{FaceUp: false}, false, 1)
-	}
+func (g *GUI) seatLabelSize() (int, int) {
+	return g.sc.PXAbsolute(90), g.sc.PXAbsolute(34)
+}
+
+func (g *GUI) verticalSeatLabelSize() (int, int) {
+	return g.sc.PXAbsolute(42), g.sc.PXAbsolute(84)
 }
 
 func (g *GUI) drawSeatLabelPhys(screen *ebiten.Image, pv baseui.PlayerView, x, y int) {
-	panelW := g.sc.PXAbsolute(118)
-	panelH := g.sc.PXAbsolute(42)
+	panelW, panelH := g.seatLabelSize()
+	border := tintWithAlpha(panelBorderColor, 0x92)
+	var titleColor color.Color = color.White
+	if pv.IsHuman {
+		border = seatHumanColor
+		titleColor = seatHumanColor
+	}
+	if pv.IsThinking {
+		border = seatThinkingColor
+	}
+	drawRoundedPanel(screen, Rect{X: x, Y: y, W: panelW, H: panelH},
+		g.sc.PXAbsolute(10), 1, seatFillColor, border)
+
+	title := pv.Position
+	if title == "" {
+		title = pv.Name
+	}
+	countText := fmt.Sprintf("%d张", pv.HandCount)
+	countW := g.textWidth(countText) + g.sc.PXAbsolute(12)
+	countRect := Rect{
+		X: x + panelW - countW - g.sc.PXAbsolute(6),
+		Y: y + g.sc.PXAbsolute(5),
+		W: countW,
+		H: g.sc.PXAbsolute(14),
+	}
+	drawRoundedPanel(screen, countRect, g.sc.PXAbsolute(7), 1, seatBadgeColor, tintWithAlpha(border, 0xa0))
+	g.physText(screen, countText,
+		countRect.X+g.sc.PXAbsolute(6),
+		countRect.Y+g.sc.PXAbsolute(10),
+		color.White)
+
+	g.physText(screen, title,
+		x+g.sc.PXAbsolute(7),
+		y+g.sc.PXAbsolute(14),
+		titleColor)
+
+	if pv.IsThinking {
+		g.physText(screen, "思考中",
+			x+g.sc.PXAbsolute(7),
+			y+panelH-g.sc.PXAbsolute(4),
+			seatThinkingColor)
+	}
+}
+
+func (g *GUI) drawSeatLabelVerticalPhys(screen *ebiten.Image, pv baseui.PlayerView, x, y int) {
+	panelW, panelH := g.verticalSeatLabelSize()
 	border := tintWithAlpha(panelBorderColor, 0x92)
 	var titleColor color.Color = color.White
 	if pv.IsHuman {
@@ -303,43 +309,38 @@ func (g *GUI) drawSeatLabelPhys(screen *ebiten.Image, pv baseui.PlayerView, x, y
 	drawRoundedPanel(screen, Rect{X: x, Y: y, W: panelW, H: panelH},
 		g.sc.PXAbsolute(12), 1, seatFillColor, border)
 
-	title := pv.Position
-	if title == "" {
-		title = pv.Name
+	title := shortSeatTitle(pv.Position)
+	titleX := x + (panelW-g.textWidth(title))/2
+	g.physText(screen, title, titleX, y+g.sc.PXAbsolute(15), titleColor)
+	g.physText(screen, "AI", x+(panelW-g.textWidth("AI"))/2, y+g.sc.PXAbsolute(29), color.White)
+
+	if pv.IsThinking {
+		g.physText(screen, "思",
+			x+(panelW-g.textWidth("思"))/2,
+			y+g.sc.PXAbsolute(49),
+			seatThinkingColor)
 	}
+
 	countText := fmt.Sprintf("%d张", pv.HandCount)
-	countW := g.textWidth(countText) + g.sc.PXAbsolute(16)
+	countW := minInt(panelW-g.sc.PXAbsolute(8), g.textWidth(countText)+g.sc.PXAbsolute(10))
 	countRect := Rect{
-		X: x + panelW - countW - g.sc.PXAbsolute(8),
-		Y: y + g.sc.PXAbsolute(7),
+		X: x + (panelW-countW)/2,
+		Y: y + panelH - g.sc.PXAbsolute(20),
 		W: countW,
-		H: g.sc.PXAbsolute(15),
+		H: g.sc.PXAbsolute(14),
 	}
 	drawRoundedPanel(screen, countRect, g.sc.PXAbsolute(7), 1, seatBadgeColor, tintWithAlpha(border, 0xa0))
 	g.physText(screen, countText,
-		countRect.X+g.sc.PXAbsolute(8),
-		countRect.Y+g.sc.PXAbsolute(11),
+		countRect.X+(countRect.W-g.textWidth(countText))/2,
+		countRect.Y+g.sc.PXAbsolute(10),
 		color.White)
+}
 
-	g.physText(screen, title,
-		x+g.sc.PXAbsolute(10),
-		y+g.sc.PXAbsolute(16),
-		titleColor)
-
-	tagX := x + g.sc.PXAbsolute(10)
-	tagY := y + g.sc.PXAbsolute(24)
-	if pv.IsHuman {
-		tagX = g.drawSeatTag(screen, "主视角", tagX, tagY, tintWithAlpha(seatHumanColor, 0x36), seatHumanColor)
+func shortSeatTitle(title string) string {
+	for _, r := range title {
+		return string(r)
 	}
-	if pv.IsDealer {
-		tagX = g.drawSeatTag(screen, "庄家", tagX, tagY, tintWithAlpha(seatDealerColor, 0x36), seatDealerColor)
-	}
-	if pv.IsBidder {
-		tagX = g.drawSeatTag(screen, "叫主", tagX, tagY, tintWithAlpha(seatBidderColor, 0x36), seatBidderColor)
-	}
-	if pv.IsThinking {
-		g.drawSeatTag(screen, "思考中", tagX, tagY, tintWithAlpha(seatThinkingColor, 0x36), seatThinkingColor)
-	}
+	return ""
 }
 
 func (g *GUI) drawCenter(screen *ebiten.Image, view baseui.TableView) {
@@ -370,6 +371,7 @@ func (g *GUI) drawCenter(screen *ebiten.Image, view baseui.TableView) {
 	for _, anchor := range anchors {
 		g.drawCardRowCentered(screen, view.CurrentTrick[anchor.key], anchor.centerX, anchor.y, gap)
 	}
+	g.drawBidReveals(screen, view, centerX, centerY)
 
 	showBottom := len(view.BottomCards) > 0 &&
 		(view.Phase == baseui.PhaseDiscard || view.Phase == baseui.PhaseHandResult)
@@ -379,9 +381,13 @@ func (g *GUI) drawCenter(screen *ebiten.Image, view baseui.TableView) {
 		if len(view.BottomCards) > 1 {
 			totalW += (len(view.BottomCards) - 1) * g.sc.PXAbsolute(RefBottomGap)
 		}
+		trayY := centerY - g.sc.PXAbsolute(26)
+		if view.Phase == baseui.PhaseHandResult {
+			trayY = centerY + g.sc.PXAbsolute(42)
+		}
 		tray := Rect{
 			X: centerX - totalW/2 - g.sc.PXAbsolute(16),
-			Y: centerY - g.sc.PXAbsolute(26),
+			Y: trayY,
 			W: totalW + g.sc.PXAbsolute(32),
 			H: g.sc.PXAbsolute(92),
 		}
@@ -395,6 +401,53 @@ func (g *GUI) drawCenter(screen *ebiten.Image, view baseui.TableView) {
 	}
 }
 
+func (g *GUI) drawBidReveals(screen *ebiten.Image, view baseui.TableView, centerX, centerY int) {
+	if view.Phase != baseui.PhaseDealing && view.Phase != baseui.PhaseBidding {
+		return
+	}
+	anchors := []struct {
+		player  baseui.PlayerView
+		centerX int
+		y       int
+	}{
+		{view.Players[2], centerX, centerY - g.sc.PXAbsolute(72)},
+		{view.Players[1], centerX - g.sc.PXAbsolute(114), centerY - g.sc.PXAbsolute(8)},
+		{view.Players[3], centerX + g.sc.PXAbsolute(114), centerY - g.sc.PXAbsolute(8)},
+		{view.Players[0], centerX, centerY + g.sc.PXAbsolute(56)},
+	}
+	for _, anchor := range anchors {
+		if len(anchor.player.BidCards) == 0 {
+			continue
+		}
+		g.drawBidRevealRow(screen, anchor.player, anchor.centerX, anchor.y)
+	}
+}
+
+func (g *GUI) drawBidRevealRow(screen *ebiten.Image, player baseui.PlayerView, centerX, y int) {
+	cardW, cardH := g.sc.CardPhysSize()
+	gap := g.sc.PXAbsolute(18)
+	totalW := cardW + gap*(len(player.BidCards)-1)
+	panel := Rect{
+		X: centerX - totalW/2 - g.sc.PXAbsolute(10),
+		Y: y - g.sc.PXAbsolute(20),
+		W: totalW + g.sc.PXAbsolute(20),
+		H: cardH + g.sc.PXAbsolute(30),
+	}
+	border := tintWithAlpha(panelBorderColor, 0x9a)
+	label := "亮主牌"
+	if player.IsBidder {
+		border = hiliteColor
+		label = "当前主"
+	}
+	drawRoundedPanel(screen, panel, g.sc.PXAbsolute(12), 1,
+		tintWithAlpha(panelFillColor, 0xc6), border)
+	g.physText(screen, label,
+		panel.X+g.sc.PXAbsolute(8),
+		panel.Y+g.sc.PXAbsolute(14),
+		hiliteColor)
+	g.drawCardRowCentered(screen, player.BidCards, centerX, y, gap)
+}
+
 func (g *GUI) drawSouth(screen *ebiten.Image, view baseui.TableView, selected map[int]bool) {
 	pv := view.Players[0]
 	biddingRaise := map[int]bool{}
@@ -403,17 +456,24 @@ func (g *GUI) drawSouth(screen *ebiten.Image, view baseui.TableView, selected ma
 	}
 
 	table := g.tableOuterBounds()
-	panelW := g.sc.PXAbsolute(118)
 	g.drawSeatLabelPhys(screen, pv,
-		table.X+table.W/2-panelW/2,
-		g.southHandY()-g.sc.PXAbsolute(48))
+		table.X+g.sc.PXAbsolute(6),
+		g.southControlsY())
 
 	var slots []southSlot
 	slots = g.southSlotsAdaptive(pv.HandCards, selected, biddingRaise, view.TrumpSuit)
 	g.drawSouthGroupBackdrops(screen, pv.HandCards, slots, view.TrumpSuit)
+	animTarget := southSlot{idx: -1}
 	for _, slot := range slots {
+		if view.DealAnimation.Active && slot.idx == view.DealAnimation.HandIndex {
+			animTarget = slot
+			continue
+		}
 		c := pv.HandCards[slot.idx]
 		g.drawCardPhys(screen, slot.x, slot.y, c, selected[slot.idx] || biddingRaise[slot.idx], 1)
+	}
+	if view.DealAnimation.Active {
+		g.drawDealAnimation(screen, view.DealAnimation, animTarget)
 	}
 	rects := make([]Rect, len(slots))
 	for i, slot := range slots {
@@ -424,6 +484,46 @@ func (g *GUI) drawSouth(screen *ebiten.Image, view baseui.TableView, selected ma
 	g.st.mu.Unlock()
 }
 
+func (g *GUI) drawDealAnimation(screen *ebiten.Image, anim baseui.DealAnimationView, target southSlot) {
+	cardW, cardH := g.sc.CardPhysSize()
+	inner := g.tableInnerBounds()
+	startX := inner.X + inner.W/2 - cardW/2
+	startY := inner.Y + inner.H/2 - cardH/2
+	endX, endY := startX, startY
+	if target.idx >= 0 {
+		endX = target.x
+		endY = target.y
+	}
+
+	progress := anim.Progress
+	if progress < 0 {
+		progress = 0
+	}
+	if progress > 1 {
+		progress = 1
+	}
+
+	moveT := 0.0
+	if progress > 0.30 {
+		moveT = (progress - 0.30) / 0.70
+	}
+	moveT = moveT * moveT * (3 - 2*moveT)
+
+	x := startX + int(float64(endX-startX)*moveT+0.5)
+	y := startY + int(float64(endY-startY)*moveT+0.5)
+	if progress <= 0.30 {
+		glow := Rect{
+			X: startX - g.sc.PXAbsolute(12),
+			Y: startY - g.sc.PXAbsolute(12),
+			W: cardW + g.sc.PXAbsolute(24),
+			H: cardH + g.sc.PXAbsolute(24),
+		}
+		drawRoundedPanel(screen, glow, g.sc.PXAbsolute(16), 1,
+			tintWithAlpha(panelFillColor, 0x70), tintWithAlpha(hiliteColor, 0x80))
+	}
+	g.drawCardPhys(screen, x, y, anim.Card, false, 1)
+}
+
 func (g *GUI) drawSeatTag(screen *ebiten.Image, label string, x, y int, fill, border color.RGBA) int {
 	w := g.textWidth(label) + g.sc.PXAbsolute(12)
 	h := g.sc.PXAbsolute(14)
@@ -431,6 +531,30 @@ func (g *GUI) drawSeatTag(screen *ebiten.Image, label string, x, y int, fill, bo
 		g.sc.PXAbsolute(6), 1, fill, border)
 	g.physText(screen, label, x+g.sc.PXAbsolute(6), y+g.sc.PXAbsolute(10), color.White)
 	return x + w + g.sc.PXAbsolute(4)
+}
+
+func (g *GUI) drawSeatPillTag(screen *ebiten.Image, label string, x, y int, fill, border color.RGBA) int {
+	w := g.textWidth(label) + g.sc.PXAbsolute(10)
+	h := g.sc.PXAbsolute(12)
+	drawRoundedPanel(screen, Rect{X: x, Y: y, W: w, H: h},
+		g.sc.PXAbsolute(5), 1, fill, border)
+	g.physText(screen, label, x+g.sc.PXAbsolute(5), y+g.sc.PXAbsolute(9), color.White)
+	return x + w + g.sc.PXAbsolute(3)
+}
+
+func (g *GUI) drawSeatTextTag(screen *ebiten.Image, label string, x, y int, clr color.Color) int {
+	g.physText(screen, label, x, y+g.sc.PXAbsolute(9), clr)
+	return x + g.textWidth(label) + g.sc.PXAbsolute(6)
+}
+
+func (g *GUI) drawSeatMiniTag(screen *ebiten.Image, label string, x, y int, fill, border color.RGBA) int {
+	w := g.sc.PXAbsolute(15)
+	h := g.sc.PXAbsolute(12)
+	drawRoundedPanel(screen, Rect{X: x, Y: y, W: w, H: h},
+		g.sc.PXAbsolute(5), 1, fill, border)
+	textX := x + (w-g.textWidth(label))/2
+	g.physText(screen, label, textX, y+g.sc.PXAbsolute(9), color.White)
+	return x + w + g.sc.PXAbsolute(3)
 }
 
 func (g *GUI) southSlots(cards []baseui.CardView, selected map[int]bool,
@@ -571,50 +695,16 @@ func (g *GUI) drawSouthGroupBackdrops(screen *ebiten.Image,
 			}
 		}
 		fill := suitGroupColor
-		var labelColor color.Color = color.White
 		if suit == trumpSuit {
 			fill = trumpGroupColor
-			labelColor = hiliteColor
 		}
-		isTrumpSuit := suit == trumpSuit
 
 		// 背景条
-		bgPadX := g.sc.PXAbsolute(26)
-		bgPadW := g.sc.PXAbsolute(34)
+		bgPadX := g.sc.PXAbsolute(4)
+		bgPadW := g.sc.PXAbsolute(8)
 		bgH := g.sc.PXAbsolute(22)
 		bgY := y + g.sc.PXAbsolute(22)
 		resetFillRect(screen, minX-bgPadX, bgY, maxX-minX+bgPadW, bgH, fill)
-
-		// 花色标签 —— 使用图标显示
-		var labelX int
-		if isTrumpSuit {
-			labelX = maxX + g.sc.PXAbsolute(4)
-		} else {
-			labelX = minX - g.sc.PXAbsolute(20)
-		}
-		labelY := bgY + g.sc.PXAbsolute(16)
-		// 尝试使用花色图标
-		sym := suitDisplaySymbol(suit)
-		icon := SuitIcon(sym)
-		if icon != nil {
-			iconSize := g.sc.PXAbsolute(16)
-			if iconSize > bgH-4 {
-				iconSize = bgH - 4
-			}
-			iconDrawX := labelX
-			iconDrawY := labelY - iconSize/2
-			op := &ebiten.DrawImageOptions{}
-			srcW := float64(icon.Bounds().Dx())
-			srcH := float64(icon.Bounds().Dy())
-			if srcW > 0 && srcH > 0 {
-				op.GeoM.Scale(float64(iconSize)/srcW, float64(iconSize)/srcH)
-			}
-			op.GeoM.Translate(float64(iconDrawX), float64(iconDrawY))
-			screen.DrawImage(icon, op)
-		} else {
-			// 回退到文字
-			g.physText(screen, bidSuitSymbol(suit, isTrumpSuit), labelX, labelY, labelColor)
-		}
 	}
 }
 
@@ -754,17 +844,17 @@ func (g *GUI) drawButtons(screen *ebiten.Image, view baseui.TableView, selected 
 		return
 	}
 
-	if view.Phase == baseui.PhaseBidding {
+	if view.Phase == baseui.PhaseBidding && len(view.BidChoices) > 0 {
 		g.drawBidButtonsPhys(screen, view)
 		return
 	}
 
 	btnW := g.sc.PXAbsolute(RefActionBtnW)
 	btnH := g.sc.PXAbsolute(RefActionBtnH)
-	btnY := g.sc.PX(RefActionBtnY)
 	gap := g.sc.PXAbsolute(12)
 
 	if view.Phase == baseui.PhasePlaying && view.WaitingForHuman {
+		btnY := g.southControlsY()
 		totalW := btnW*3 + gap*2
 		startX := g.sc.PX(RefWidth/2) - totalW/2
 		g.drawActionButtonPhys(screen, startX, btnY, btnW, btnH,
@@ -776,6 +866,7 @@ func (g *GUI) drawButtons(screen *ebiten.Image, view baseui.TableView, selected 
 	}
 
 	if view.Phase == baseui.PhaseDiscard {
+		btnY := g.southControlsY()
 		totalW := btnW*2 + gap
 		startX := g.sc.PX(RefWidth/2) - totalW/2
 		g.drawActionButtonPhys(screen, startX, btnY, btnW, btnH,
@@ -788,6 +879,7 @@ func (g *GUI) drawButtons(screen *ebiten.Image, view baseui.TableView, selected 
 
 	// 通用按钮（从 view.Buttons）
 	if len(view.Buttons) > 0 {
+		btnY := g.sc.PX(RefActionBtnY)
 		totalW := len(view.Buttons)*btnW + maxInt(0, len(view.Buttons)-1)*gap
 		startX := g.sc.PX(RefWidth/2) - totalW/2
 		for i, b := range view.Buttons {
@@ -883,6 +975,8 @@ func (g *GUI) bestBidChoiceForSuit(choices []baseui.BidChoice, suit string) (bas
 func bidPriority(kind string) int {
 	switch kind {
 	case "对王(无主)":
+		return 5
+	case "四张级牌":
 		return 4
 	case "三张级牌":
 		return 3
@@ -896,20 +990,18 @@ func bidPriority(kind string) int {
 }
 
 func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
-	inner := g.tableInnerBounds()
-	panelW := maxInt(g.sc.PXAbsolute(RefBidPanelW), g.sc.PXAbsolute(210))
-	panelH := maxInt(g.sc.PXAbsolute(RefBidPanelH), g.sc.PXAbsolute(126))
-	panelX := inner.X + inner.W - panelW - g.sc.PXAbsolute(18)
-	panelY := inner.Y + g.sc.PXAbsolute(74)
+	panel := g.bidPanelRect()
+	panelX, panelY := panel.X, panel.Y
+	panelW, panelH := panel.W, panel.H
 
 	drawRoundedPanel(screen, Rect{X: panelX, Y: panelY, W: panelW, H: panelH},
-		g.sc.PXAbsolute(16), 1, tintWithAlpha(panelFillColor, 0xf2), panelBorderColor)
+		g.sc.PXAbsolute(14), 1, tintWithAlpha(panelFillColor, 0xf2), panelBorderColor)
 
 	titleX := panelX + g.sc.PXAbsolute(RefBidTitleX)
-	titleY := panelY + g.sc.PXAbsolute(RefBidTitleY)
+	titleY := panelY + g.sc.PXAbsolute(16)
 	g.physText(screen, "亮主", titleX, titleY, hiliteColor)
 
-	hintX := titleX + g.sc.PXAbsolute(36)
+	hintX := titleX + g.sc.PXAbsolute(34)
 	g.physText(screen, "先选花色，再继续", hintX, titleY, panelTextMutedColor)
 
 	g.st.mu.RLock()
@@ -922,10 +1014,10 @@ func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
 	}
 	order := []string{"黑桃", "红心", "梅花", "方块"}
 
-	symSize := g.sc.PXAbsolute(RefBidSymbolSize)
-	symGap := g.sc.PXAbsolute(RefBidSymbolGap)
+	symSize := g.sc.PXAbsolute(22)
+	symGap := g.sc.PXAbsolute(5)
 	startX := panelX + g.sc.PXAbsolute(RefBidTitleX)
-	y := panelY + g.sc.PXAbsolute(38)
+	y := panelY + g.sc.PXAbsolute(30)
 
 	for i, suit := range order {
 		choice, ok := available[suit]
@@ -940,26 +1032,35 @@ func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
 	if special, ok := g.bidSpecialChoice(view); ok {
 		g.drawActionButtonPhys(screen,
 			panelX+g.sc.PXAbsolute(RefBidTitleX),
-			panelY+g.sc.PXAbsolute(76),
+			panelY+g.sc.PXAbsolute(65),
 			g.sc.PXAbsolute(76),
-			g.sc.PXAbsolute(26),
+			g.sc.PXAbsolute(24),
 			"无主", baseui.UIAction{Type: baseui.ActionSelectBid,
 				BidType: special.Type, BidSuit: special.Suit},
 			true, special.Type+"|"+special.Suit != selectedKey)
 	}
 
-	btnH := g.sc.PXAbsolute(28)
+	btnH := g.sc.PXAbsolute(24)
 	g.drawActionButtonPhys(screen,
 		panelX+panelW-g.sc.PXAbsolute(168),
-		panelY+g.sc.PXAbsolute(76),
+		panelY+g.sc.PXAbsolute(65),
 		g.sc.PXAbsolute(RefBidPrimaryBtnW), btnH,
 		"继续", baseui.UIAction{Type: baseui.ActionConfirm},
 		selectedKey != "", false)
 	g.drawActionButtonPhys(screen,
 		panelX+panelW-g.sc.PXAbsolute(84),
-		panelY+g.sc.PXAbsolute(76),
+		panelY+g.sc.PXAbsolute(65),
 		g.sc.PXAbsolute(RefBidSecondaryW), btnH,
 		"不亮", baseui.UIAction{Type: baseui.ActionPass}, true, true)
+}
+
+func (g *GUI) bidPanelRect() Rect {
+	inner := g.tableInnerBounds()
+	panelW := maxInt(g.sc.PXAbsolute(RefBidPanelW), g.sc.PXAbsolute(198))
+	panelH := g.sc.PXAbsolute(100)
+	panelX := inner.X + inner.W - panelW - g.sc.PXAbsolute(34)
+	panelY := g.southControlsY() - panelH
+	return Rect{X: panelX, Y: panelY, W: panelW, H: panelH}
 }
 
 func (g *GUI) drawBidSuitButtonPhys(screen *ebiten.Image, x, y, size int,
@@ -1028,7 +1129,6 @@ func (g *GUI) drawBidSuitButtonPhys(screen *ebiten.Image, x, y, size int,
 
 func (g *GUI) drawOverlay(screen *ebiten.Image, view baseui.TableView, selected map[int]bool) {
 	if view.Phase == baseui.PhaseWelcome {
-		g.drawWelcomeOverlay(screen, view)
 		return
 	}
 
@@ -1052,7 +1152,10 @@ func (g *GUI) drawOverlay(screen *ebiten.Image, view baseui.TableView, selected 
 		return
 	}
 
-	if view.Message == "" || view.Phase == baseui.PhaseBidding {
+	if view.Message == "" {
+		return
+	}
+	if view.Phase == baseui.PhaseBidding && len(view.Buttons) == 0 {
 		return
 	}
 	g.drawMessageOverlay(screen, view)
@@ -1184,13 +1287,6 @@ func (g *GUI) drawMessageOverlay(screen *ebiten.Image, view baseui.TableView) {
 // 使用预缓存的物理尺寸牌图，不进行每帧缩放。
 func (g *GUI) drawCardPhys(screen *ebiten.Image, x, y int, c baseui.CardView,
 	selected bool, alpha float32) {
-
-	if c.IsTractor {
-		barH := g.sc.PXAbsolute(16)
-		resetFillRect(screen, x-g.sc.PXAbsolute(2), y-g.sc.PXAbsolute(4),
-			g.sc.PXAbsolute(RefCardW+4), barH, tractorColor)
-	}
-
 	physW, physH := g.sc.CardPhysSize()
 
 	if IsImageLoaded() && c.FaceUp && c.RankNum > 0 {
@@ -1203,9 +1299,6 @@ func (g *GUI) drawCardPhys(screen *ebiten.Image, x, y int, c baseui.CardView,
 
 			stroke := outlineColor
 			width := float32(2)
-			if c.Trump {
-				stroke = color.RGBA{0x51, 0x7a, 0xcf, 0xff}
-			}
 			if selected {
 				stroke = hiliteColor
 				width = 3
@@ -1235,9 +1328,6 @@ func (g *GUI) drawCardPhys(screen *ebiten.Image, x, y int, c baseui.CardView,
 	resetFillRect(screen, x, y, physW, physH, fill)
 
 	stroke := outlineColor
-	if c.Trump {
-		stroke = color.RGBA{0x51, 0x7a, 0xcf, 0xff}
-	}
 	if selected {
 		stroke = hiliteColor
 	}

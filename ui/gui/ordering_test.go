@@ -63,6 +63,17 @@ func TestSuitRowOrderTrumpLast(t *testing.T) {
 	}
 }
 
+func TestDealerStatusTextUsesCurrentDealer(t *testing.T) {
+	g := &GUI{}
+	view := baseui.TableView{
+		Dealer:          "下(你)",
+		BidderDirection: "左",
+	}
+	if got := g.dealerStatusText(view); got != "下" {
+		t.Fatalf("dealer status should show the current main player, got %q", got)
+	}
+}
+
 func TestSouthSlotsTrumpOnRight(t *testing.T) {
 	g := &GUI{
 		sc: BuildScaleCtx(1280, 960, 1.0),
@@ -123,5 +134,30 @@ func TestEffectiveSuitSymmetry(t *testing.T) {
 	}
 	if got := effectiveSuit(baseui.CardView{Suit: "♣", EffectiveSuit: ""}); got != "♣" {
 		t.Errorf("expected ♣ fallback, got %q", got)
+	}
+}
+
+func TestBidPriorityPrefersQuadLevel(t *testing.T) {
+	if bidPriority("四张级牌") <= bidPriority("三张级牌") {
+		t.Fatalf("four level cards should outrank three level cards")
+	}
+	if bidPriority("四张级牌") <= bidPriority("对级牌") {
+		t.Fatalf("four level cards should outrank a pair")
+	}
+}
+
+func TestBestBidChoiceForSuitPrefersStrongestReveal(t *testing.T) {
+	g := &GUI{}
+	best, ok := g.bestBidChoiceForSuit([]baseui.BidChoice{
+		{Type: "单张级牌", Suit: "黑桃"},
+		{Type: "对级牌", Suit: "黑桃"},
+		{Type: "三张级牌", Suit: "黑桃"},
+		{Type: "四张级牌", Suit: "黑桃"},
+	}, "黑桃")
+	if !ok {
+		t.Fatal("expected a bid choice for spade")
+	}
+	if best.Type != "四张级牌" {
+		t.Fatalf("expected strongest bid choice to be quad, got %q", best.Type)
 	}
 }

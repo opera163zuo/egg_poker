@@ -2,8 +2,8 @@ package main
 
 // Game rules: trump determination, card comparison, tractor detection, play validation
 
-// IsTrump checks if a card is a trump card
-// Trump cards: Jokers, level-rank cards of any suit, cards of trump suit
+// IsTrump checks if a card is a trump card.
+// Trump cards: jokers, level-rank cards, and cards of trump suit.
 func IsTrump(card Card, trumpSuit Suit, level Rank) bool {
 	// Jokers are always trump
 	if card.IsJoker() {
@@ -176,9 +176,9 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 
 	// Build slot info for each (rank,suit) with counts
 	type slot struct {
-		rank  Rank
-		suit  Suit
-		cnt   int // total cards in this {rank,suit}
+		rank Rank
+		suit Suit
+		cnt  int // total cards in this {rank,suit}
 	}
 	var slots []slot
 	for k, cnt := range rsCount {
@@ -199,10 +199,14 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 		for _, s := range slots {
 			if s.rank == rank && s.suit == suit {
 				switch unit {
-				case unitQuad: return s.cnt / 4
-				case unitTriple: return s.cnt / 3
-				case unitPair: return s.cnt / 2
-				case unitSingle: return s.cnt
+				case unitQuad:
+					return s.cnt / 4
+				case unitTriple:
+					return s.cnt / 3
+				case unitPair:
+					return s.cnt / 2
+				case unitSingle:
+					return s.cnt
 				}
 			}
 		}
@@ -214,16 +218,30 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 		seen := make(map[Rank]bool)
 		var ranks []Rank
 		for _, s := range slots {
-			if seen[s.rank] { continue }
+			if seen[s.rank] {
+				continue
+			}
 			switch unit {
 			case unitQuad:
-				if s.cnt >= 4 { seen[s.rank] = true; ranks = append(ranks, s.rank) }
+				if s.cnt >= 4 {
+					seen[s.rank] = true
+					ranks = append(ranks, s.rank)
+				}
 			case unitTriple:
-				if s.cnt >= 3 { seen[s.rank] = true; ranks = append(ranks, s.rank) }
+				if s.cnt >= 3 {
+					seen[s.rank] = true
+					ranks = append(ranks, s.rank)
+				}
 			case unitPair:
-				if s.cnt >= 2 { seen[s.rank] = true; ranks = append(ranks, s.rank) }
+				if s.cnt >= 2 {
+					seen[s.rank] = true
+					ranks = append(ranks, s.rank)
+				}
 			case unitSingle:
-				if s.cnt >= 1 { seen[s.rank] = true; ranks = append(ranks, s.rank) }
+				if s.cnt >= 1 {
+					seen[s.rank] = true
+					ranks = append(ranks, s.rank)
+				}
 			}
 		}
 		return ranks
@@ -570,16 +588,14 @@ func validateFollowing(played []Card, lead []Card, hand []Card, trumpSuit Suit, 
 		}
 	}
 
-	// Count tractors and pairs in lead
+	// Count tractors and pair units in lead
 	leadTractorCount := 0
 	leadPairCount := 0
 	for _, g := range leadGroups {
 		if g.IsTractor {
 			leadTractorCount++
-			leadPairCount += len(g.Cards) / 2
-		} else if g.IsPair {
-			leadPairCount++
 		}
+		leadPairCount += pairUnitsInGroup(g)
 	}
 
 	playedTractorCount := 0
@@ -587,10 +603,8 @@ func validateFollowing(played []Card, lead []Card, hand []Card, trumpSuit Suit, 
 	for _, g := range playedGroups {
 		if g.IsTractor {
 			playedTractorCount++
-			playedPairCount += len(g.Cards) / 2
-		} else if g.IsPair {
-			playedPairCount++
 		}
+		playedPairCount += pairUnitsInGroup(g)
 	}
 
 	if leadSuitInHand > 0 {
@@ -625,10 +639,12 @@ func validateFollowing(played []Card, lead []Card, hand []Card, trumpSuit Suit, 
 
 	if allTrump {
 		// 毙牌: tractor and pair counts must meet or exceed lead's
-		if playedTractorCount < leadTractorCount {
+		availableTractors := countAvailableTractors(hand, trumpSuit, trumpSuit, level)
+		if availableTractors > 0 && playedTractorCount < min(availableTractors, leadTractorCount) {
 			return false
 		}
-		if playedPairCount < leadPairCount {
+		availablePairs := countAvailablePairs(hand, trumpSuit, trumpSuit, level)
+		if availablePairs > 0 && playedPairCount < min(availablePairs, leadPairCount) {
 			return false
 		}
 	}
@@ -636,45 +652,45 @@ func validateFollowing(played []Card, lead []Card, hand []Card, trumpSuit Suit, 
 	return true
 }
 
+func pairUnitsInGroup(g CardGroup) int {
+	switch {
+	case g.IsTractor && g.IsQuad:
+		return (len(g.Cards) / 4) * 2
+	case g.IsTractor && g.IsTriple:
+		return len(g.Cards) / 3
+	case g.IsTractor:
+		return len(g.Cards) / 2
+	case g.IsQuad:
+		return 2
+	case g.IsTriple:
+		return 1
+	case g.IsPair:
+		return 1
+	default:
+		return 0
+	}
+}
+
 // countAvailablePairs counts pairs available in hand for a given suit
 func countAvailablePairs(hand []Card, suit Suit, trumpSuit Suit, level Rank) int {
-	rankCount := make(map[Rank]int)
+	suitCards := make([]Card, 0)
 	for _, c := range hand {
 		if EffectiveSuit(c, trumpSuit, level) == suit {
-			rankCount[c.Rank]++
+			suitCards = append(suitCards, c)
 		}
 	}
-	count := 0
-	for _, c := range rankCount {
-		if c >= 2 {
-			count++
-		}
-	}
-	return count
+	return len(findPairsInCards(suitCards, trumpSuit, level))
 }
 
 // countAvailableTractors counts tractors available in hand for a given suit
 func countAvailableTractors(hand []Card, suit Suit, trumpSuit Suit, level Rank) int {
-	rankCount := make(map[Rank]int)
+	suitCards := make([]Card, 0)
 	for _, c := range hand {
 		if EffectiveSuit(c, trumpSuit, level) == suit {
-			rankCount[c.Rank]++
+			suitCards = append(suitCards, c)
 		}
 	}
-
-	var pairRanks []Rank
-	for r, c := range rankCount {
-		if c >= 2 {
-			pairRanks = append(pairRanks, r)
-		}
-	}
-
-	if len(pairRanks) < 2 {
-		return 0
-	}
-
-	tractors := findTractors(pairRanks, trumpSuit, level)
-	return len(tractors)
+	return len(findTractorsInCards(suitCards, trumpSuit, level))
 }
 
 // IsKillPlay determines if the played cards constitute a "毙" (kill with trump)
@@ -842,7 +858,7 @@ func playType(cards []Card, trumpSuit Suit, level Rank) int {
 			ranksWithQuad[k.rank] = true
 		}
 	}
-	
+
 	// Helper: check if a set of ranks forms consecutive sequence
 	hasConsecutive := func(ranks map[Rank]bool, minLength int) bool {
 		var rlist []Rank
@@ -987,7 +1003,6 @@ func getCardsOfRankSameSuit(cards []Card, rank Rank, limit int) []Card {
 	}
 	return nil
 }
-
 
 // isMaxGroup checks if a card group is unbeatable among all hands
 func isMaxGroup(g CardGroup, allHands [][]Card, trumpSuit Suit, level Rank) bool {

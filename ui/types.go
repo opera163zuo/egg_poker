@@ -18,17 +18,17 @@ const (
 type ActionType string
 
 const (
-	ActionStart      ActionType = "start"
-	ActionRestart    ActionType = "restart"
-	ActionPlay       ActionType = "play"
-	ActionCancel     ActionType = "cancel"
-	ActionBid        ActionType = "bid"
-	ActionPass       ActionType = "pass"
-	ActionConfirm    ActionType = "confirm"
-	ActionQuit       ActionType = "quit"
-	ActionTimeout    ActionType = "timeout"
-	ActionHint       ActionType = "hint"
-	ActionSelectBid  ActionType = "select_bid"
+	ActionStart     ActionType = "start"
+	ActionRestart   ActionType = "restart"
+	ActionPlay      ActionType = "play"
+	ActionCancel    ActionType = "cancel"
+	ActionBid       ActionType = "bid"
+	ActionPass      ActionType = "pass"
+	ActionConfirm   ActionType = "confirm"
+	ActionQuit      ActionType = "quit"
+	ActionTimeout   ActionType = "timeout"
+	ActionHint      ActionType = "hint"
+	ActionSelectBid ActionType = "select_bid"
 )
 
 type UIAction struct {
@@ -62,6 +62,13 @@ type CardView struct {
 	IsTractor     bool
 }
 
+type DealAnimationView struct {
+	Active    bool
+	Card      CardView
+	Progress  float64
+	HandIndex int
+}
+
 type PlayerView struct {
 	Position    string
 	Name        string
@@ -69,38 +76,44 @@ type PlayerView struct {
 	HandCount   int
 	HandCards   []CardView
 	PlayedCards []CardView
+	BidCards    []CardView
 	IsDealer    bool
 	IsThinking  bool
 	IsBidder    bool
 }
 
 type TableView struct {
-	Phase             UIPhase
-	TrumpSuit         string
-	Dealer            string
-	DealerLevel       string
-	OpponentLevel     string
-	TeamScore         [2]int
-	TrickCount        int
-	BottomCards       []CardView
-	CurrentTrick      map[string][]CardView
-	Message           string
-	Buttons           []ButtonSpec
-	BidChoices        []BidChoice
-	Players           [4]PlayerView
-	WaitingForHuman   bool
-	SelectedIdx       map[int]bool
-	NeedSelect        int
-	DiscardCount      int
-	TrickWinner       string
-	TrickPoints       int
-	DealCounts        [4]int
-	HintCardIdx       []int
-	CanHint           bool
-	BidderDirection   string // short name: 右/左/上/下 (or --- if no bidder)
-	BidderSuitSymbol  string // trump suit symbol: ♦/♥/♠/♣/无主
-	IsMyTeamBidder    bool   // bidder is on Team0 (my team)
-	IsMyTeamDealer    bool   // dealer is on Team0 (my team)
-	NonDealerScore    int    // only non-dealer team's score
-	UpdatedAt         time.Time
+	Phase            UIPhase
+	TrumpSuit        string
+	Dealer           string
+	DealerLevel      string
+	OpponentLevel    string
+	MyTeamLevel      string
+	EnemyTeamLevel   string
+	HandNumber       int
+	LastResult       string
+	TeamScore        [2]int
+	TrickCount       int
+	BottomCards      []CardView
+	CurrentTrick     map[string][]CardView
+	Message          string
+	Buttons          []ButtonSpec
+	BidChoices       []BidChoice
+	Players          [4]PlayerView
+	WaitingForHuman  bool
+	SelectedIdx      map[int]bool
+	NeedSelect       int
+	DiscardCount     int
+	TrickWinner      string
+	TrickPoints      int
+	DealCounts       [4]int
+	DealAnimation    DealAnimationView
+	HintCardIdx      []int
+	CanHint          bool
+	BidderDirection  string // short name: 右/左/上/下 (or --- if no bidder)
+	BidderSuitSymbol string // trump suit symbol: ♦/♥/♠/♣/无主
+	IsMyTeamBidder   bool   // bidder is on Team0 (my team)
+	IsMyTeamDealer   bool   // dealer is on Team0 (my team)
+	NonDealerScore   int    // only non-dealer team's score
+	UpdatedAt        time.Time
 }

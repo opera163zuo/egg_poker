@@ -12,6 +12,9 @@ var Version = "dev"
 
 func main() {
 	showVersion := flag.Bool("version", false, "show version")
+	autoplay := flag.Bool("autoplay", false, "let the GUI auto-play the human seat")
+	autoplayFast := flag.Bool("autoplay-fast", false, "speed up auto-play pauses")
+	flowTest := flag.Bool("flow-test", false, "force both teams through every level for GUI flow testing")
 	flag.Parse()
 
 	if *showVersion {
@@ -20,7 +23,10 @@ func main() {
 	}
 
 	gui := guipkg.New()
+	gui.SetAutoplay(*autoplay)
+	gui.SetAutoplayFast(*autoplayFast)
 	game := NewGame(gui)
+	game.SetFlowTestMode(*flowTest)
 
 	if err := gui.Init(); err != nil {
 		fmt.Fprintf(os.Stderr, "无法初始化界面: %v\n", err)

@@ -274,5 +274,10 @@ func (g *GUI) currentSelectedBidAction(buttons []buttonRect) (baseui.UIAction, b
 			return baseui.UIAction{Type: baseui.ActionBid, BidType: b.action.BidType, BidSuit: b.action.BidSuit}, true
 		}
 	}
+	for _, b := range buttons {
+		if b.enabled && b.action.Type == baseui.ActionSelectBid {
+			return baseui.UIAction{Type: baseui.ActionBid, BidType: b.action.BidType, BidSuit: b.action.BidSuit}, true
+		}
+	}
 	return baseui.UIAction{}, false
 }

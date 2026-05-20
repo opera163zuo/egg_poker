@@ -54,11 +54,26 @@ type Game struct {
 	uiTrickWinner     PlayerPosition
 	uiTrickPoints     int
 	uiDealCounts      [4]int
+	uiDealCard        Card
+	uiDealCardActive  bool
+	uiDealProgress    float64
+	uiBidReveals      [4][]Card
 	uiThinkingPos     PlayerPosition
 	uiThinking        bool
 
 	handsPlayed int
 	bidder      PlayerPosition
+
+	lastResultSummary string
+	flowTestMode      bool
+}
+
+type BottomScoreResult struct {
+	Captured    bool
+	Winner      PlayerPosition
+	BasePoints  int
+	Multiplier  int
+	TotalPoints int
 }
 
 func NewGame(gameUI baseui.GameUI) *Game {
@@ -83,6 +98,10 @@ func NewGame(gameUI baseui.GameUI) *Game {
 	return g
 }
 
+func (g *Game) SetFlowTestMode(enabled bool) {
+	g.flowTestMode = enabled
+}
+
 func (g *Game) DealerTeam() Team {
 	return PlayerTeam(g.Dealer)
 }
@@ -99,7 +118,9 @@ func (g *Game) OpponentTeam() Team {
 }
 
 func (g *Game) resetForNewMatch() {
+	flowTestMode := g.flowTestMode
 	ng := NewGame(g.ui)
+	ng.flowTestMode = flowTestMode
 	*g = *ng
 }
 
@@ -127,11 +148,58 @@ func (g *Game) applyBid(bid *Bid) {
 	g.CurrentBid = &b
 	g.TrumpSuit = GetTrumpSuit(&b)
 	g.bidder = b.Player
+	g.revealBidCards(b)
+}
+
+func (g *Game) revealBidCards(bid Bid) {
+	needed := bidRevealCount(bid)
+	if needed == 0 {
+		return
+	}
+	player := g.Players[bid.Player]
+	if player == nil {
+		return
+	}
+
+	revealed := make([]Card, 0, needed)
+	level := g.DealerLevel()
+	for _, card := range player.Hand {
+		if bid.Type == BidPairJoker {
+			if card.Suit != SuitJoker {
+				continue
+			}
+		} else if card.Rank != level || card.Suit != bid.Suit {
+			continue
+		}
+		revealed = append(revealed, card)
+		if len(revealed) == needed {
+			break
+		}
+	}
+	if len(revealed) > 0 {
+		g.uiBidReveals[bid.Player] = revealed
+	}
+}
+
+func bidRevealCount(bid Bid) int {
+	switch bid.Type {
+	case BidSingleLevel:
+		return 1
+	case BidPairLevel, BidPairJoker:
+		return 2
+	case BidTripleLevel:
+		return 3
+	case BidQuadLevel:
+		return 4
+	default:
+		return 0
+	}
 }
 
 func (g *Game) Deal() {
 	g.Deck = NewDeck()
 	ShuffleDeck(g.Deck, g.rng)
+	g.uiBidReveals = [4][]Card{}
 
 	for i := range g.Players {
 		g.Players[i].Hand = make([]Card, 0)
@@ -149,8 +217,8 @@ func (g *Game) Deal() {
 	copy(g.BottomCards, g.Deck[idx:idx+8])
 }
 
-// DealAnimated deals cards one by one with animation.
-// Bidding is NOT handled here — it happens separately in RunBiddingPhase.
+// DealAnimated deals cards one by one. Level cards can trigger bidding to
+// decide the trump suit; only the opening hand can use the bidder as dealer.
 func (g *Game) DealAnimated() bool {
 	g.Deck = NewDeck()
 	ShuffleDeck(g.Deck, g.rng)
@@ -159,6 +227,9 @@ func (g *Game) DealAnimated() bool {
 		g.Players[i].Hand = make([]Card, 0)
 	}
 	g.uiDealCounts = [4]int{}
+	g.uiDealCardActive = false
+	g.uiDealProgress = 0
+	g.uiBidReveals = [4][]Card{}
 	g.CurrentBid = nil
 	g.TrumpSuit = SuitJoker
 	g.setPhase(baseui.PhaseDealing)
@@ -166,19 +237,194 @@ func (g *Game) DealAnimated() bool {
 	idx := 0
 	for round := 0; round < 52; round++ {
 		for player := 0; player < 4; player++ {
-			g.Players[player].AddCard(g.Deck[idx])
+			card := g.Deck[idx]
+			g.Players[player].AddCard(card)
 			g.uiDealCounts[player]++
 			idx++
+			if PlayerPosition(player) == PositionSouth && g.Players[player].IsHuman {
+				g.animateHumanDealCard(card)
+			}
+			if restarted := g.tryDealTimeBid(PlayerPosition(player), card); restarted {
+				return true
+			}
 		}
-		g.ui.SleepForRedraw(40 * time.Millisecond)
 	}
+	g.uiDealCardActive = false
+	g.uiDealProgress = 0
+	g.render()
 
 	g.BottomCards = make([]Card, 8)
 	copy(g.BottomCards, g.Deck[idx:idx+8])
+	g.finalizeBiddingAfterDeal()
 
 	// Brief pause to show final state
-	g.ui.SleepForRedraw(150 * time.Millisecond)
+	if g.ui != nil {
+		g.ui.SleepForRedraw(150 * time.Millisecond)
+	}
 	return false
+}
+
+func (g *Game) tryDealTimeBid(pos PlayerPosition, dealt Card) bool {
+	level := g.DealerLevel()
+	if dealt.Rank != level {
+		return false
+	}
+
+	player := g.Players[pos]
+	if player == nil {
+		return false
+	}
+	validBids := g.validBidsForPlayer(player, level)
+	if len(validBids) == 0 {
+		return false
+	}
+
+	if player.IsHuman {
+		g.setBidOptions(validBids)
+		g.setPhase(baseui.PhaseBidding)
+		if g.CurrentBid == nil {
+			g.showMessage(g.bidPrompt(false), nil)
+		} else {
+			g.showMessage(g.bidPrompt(true), nil)
+		}
+		for {
+			action, restarted := g.waitAction()
+			if restarted {
+				return true
+			}
+			if action.Type == baseui.ActionBid {
+				if bid := g.matchBidAction(validBids, action); bid != nil {
+					verb := g.bidVerb()
+					b := *bid
+					b.Player = player.Position
+					g.applyBid(&b)
+					g.showMessage(fmt.Sprintf("你%s：%s", verb, bidDisplayText(b)), nil)
+					if g.ui != nil {
+						g.ui.SleepForRedraw(450 * time.Millisecond)
+					}
+					break
+				}
+			}
+			if action.Type == baseui.ActionPass {
+				break
+			}
+		}
+		g.uiBidChoices = nil
+		g.showMessage("", nil)
+		g.setPhase(baseui.PhaseDealing)
+		return false
+	}
+
+	bid := g.aiBidSimple(player, validBids)
+	if bid == nil {
+		return false
+	}
+	verb := g.bidVerb()
+	g.applyBid(bid)
+	g.setPhase(baseui.PhaseBidding)
+	g.showMessage(fmt.Sprintf("%s%s：%s",
+		formatPosition(bid.Player), verb, bidDisplayText(*bid)), nil)
+	if g.ui != nil {
+		g.ui.SleepForRedraw(650 * time.Millisecond)
+	}
+	g.showMessage("", nil)
+	g.setPhase(baseui.PhaseDealing)
+	return false
+}
+
+func (g *Game) bidPrompt(counter bool) string {
+	if g.handsPlayed == 0 {
+		if counter {
+			return "发到更强级牌，可以反主"
+		}
+		return "发到级牌，可以亮主"
+	}
+	if counter {
+		return "发到更强级牌，可以反花色"
+	}
+	return "发到级牌，可以翻花色"
+}
+
+func (g *Game) bidVerb() string {
+	if g.handsPlayed == 0 {
+		if g.CurrentBid != nil {
+			return "反主"
+		}
+		return "亮主"
+	}
+	if g.CurrentBid != nil {
+		return "反花色"
+	}
+	return "翻花色"
+}
+
+func (g *Game) finalizeBiddingAfterDeal() {
+	if g.CurrentBid != nil {
+		g.TrumpSuit = GetTrumpSuit(g.CurrentBid)
+		if g.handsPlayed == 0 {
+			g.Dealer = g.bidder
+		}
+		g.setPhase(baseui.PhaseBidding)
+		g.showMessage(fmt.Sprintf("主家确定：%s，主牌：%s", formatPosition(g.Dealer), trumpDisplayName(g.TrumpSuit)), nil)
+		if g.ui != nil {
+			g.ui.SleepForRedraw(800 * time.Millisecond)
+		}
+		g.showMessage("", nil)
+		g.setPhase(baseui.PhaseDealing)
+	} else {
+		g.forceBottomTrump()
+	}
+	level := g.DealerLevel()
+	for _, p := range g.Players {
+		p.SortHand(g.TrumpSuit, level)
+	}
+}
+
+func (g *Game) forceBottomTrump() {
+	g.TrumpSuit = SuitSpade
+	if len(g.BottomCards) > 0 {
+		for _, c := range g.BottomCards {
+			if c.Suit != SuitJoker {
+				g.TrumpSuit = c.Suit
+				break
+			}
+		}
+	}
+	g.setPhase(baseui.PhaseBidding)
+	g.showMessage(fmt.Sprintf("底牌定主：%s", trumpDisplayName(g.TrumpSuit)), nil)
+	if g.ui != nil {
+		g.ui.SleepForRedraw(800 * time.Millisecond)
+	}
+	g.showMessage("", nil)
+	g.setPhase(baseui.PhaseDealing)
+}
+
+func (g *Game) animateHumanDealCard(card Card) {
+	if g.ui == nil {
+		return
+	}
+	g.uiDealCard = card
+	g.uiDealCardActive = true
+	steps := []struct {
+		progress float64
+		pause    time.Duration
+	}{
+		{0.00, 65 * time.Millisecond},
+		{0.18, 18 * time.Millisecond},
+		{0.34, 18 * time.Millisecond},
+		{0.50, 18 * time.Millisecond},
+		{0.66, 18 * time.Millisecond},
+		{0.82, 18 * time.Millisecond},
+		{1.00, 24 * time.Millisecond},
+	}
+	for _, step := range steps {
+		g.uiDealProgress = step.progress
+		g.render()
+		g.ui.SleepForRedraw(step.pause)
+	}
+	g.uiDealCardActive = false
+	g.uiDealProgress = 0
+	g.render()
 }
 
 // RunBiddingPhase handles bidding phase
@@ -187,8 +433,14 @@ func (g *Game) RunBiddingPhase() bool {
 	g.CurrentBid = nil
 	g.TrumpSuit = SuitJoker
 	g.bidder = g.Dealer
+	g.uiBidChoices = nil
+	g.uiBidReveals = [4][]Card{}
+	g.showMessage("第一局抢主阶段开始", nil)
+	if g.ui != nil {
+		g.ui.SleepForRedraw(500 * time.Millisecond)
+	}
 
-	// Start with dealer's right-hand neighbor (clockwise: South→East→North→West→South)
+	// Start with dealer's right-hand neighbor (clockwise: 下→右→上→左→下)
 	pos := g.Dealer.Next()
 
 	consecutivePasses := 0
@@ -198,13 +450,7 @@ func (g *Game) RunBiddingPhase() bool {
 	for !locked {
 		player := g.Players[pos]
 
-		possibleBids := CanBid(player, level)
-		var validBids []Bid
-		for _, bid := range possibleBids {
-			if g.CurrentBid == nil || CanOverrideBid(bid, *g.CurrentBid) {
-				validBids = append(validBids, bid)
-			}
-		}
+		validBids := g.validBidsForPlayer(player, level)
 
 		if len(validBids) == 0 {
 			consecutivePasses++
@@ -226,8 +472,7 @@ func (g *Game) RunBiddingPhase() bool {
 						g.applyBid(&b)
 						hasBid = true
 						consecutivePasses = 0
-						// Locking bids end immediately
-						if b.Type == BidPairLevel || b.Type == BidTripleLevel || b.Type == BidQuadLevel || b.Type == BidPairJoker {
+						if bidLocksBidding(b) {
 							locked = true
 						}
 						waitingBid = false
@@ -237,6 +482,7 @@ func (g *Game) RunBiddingPhase() bool {
 					waitingBid = false
 				}
 			}
+			g.uiBidChoices = nil
 			g.showMessage("", nil)
 		} else {
 			bid := g.aiBidSimple(player, validBids)
@@ -244,7 +490,12 @@ func (g *Game) RunBiddingPhase() bool {
 				g.applyBid(bid)
 				hasBid = true
 				consecutivePasses = 0
-				if bid.Type == BidPairLevel || bid.Type == BidTripleLevel || bid.Type == BidQuadLevel || bid.Type == BidPairJoker {
+				g.setPhase(baseui.PhaseBidding)
+				g.showMessage(fmt.Sprintf("%s亮主：%s", formatPosition(bid.Player), bidDisplayText(*bid)), nil)
+				if g.ui != nil {
+					g.ui.SleepForRedraw(850 * time.Millisecond)
+				}
+				if bidLocksBidding(*bid) {
 					locked = true
 				}
 			} else {
@@ -275,6 +526,12 @@ func (g *Game) RunBiddingPhase() bool {
 			g.Dealer = g.bidder
 		}
 		// On subsequent hands, g.Dealer stays as set by HandleUpgrade
+		g.setPhase(baseui.PhaseBidding)
+		g.showMessage(fmt.Sprintf("主家确定：%s，主牌：%s", formatPosition(g.Dealer), trumpDisplayName(g.TrumpSuit)), nil)
+		if g.ui != nil {
+			g.ui.SleepForRedraw(850 * time.Millisecond)
+		}
+		g.showMessage("", nil)
 	} else {
 		// No one bid: flip first bottom card to determine trump suit
 		if len(g.BottomCards) > 0 {
@@ -293,12 +550,22 @@ func (g *Game) RunBiddingPhase() bool {
 	return false
 }
 
-func (g *Game) aiBidSimple(player *Player, validBids []Bid) *Bid {
-	for _, bid := range validBids {
-		if bid.Type == BidPairJoker {
-			return &bid
+func bidLocksBidding(bid Bid) bool {
+	return bid.Type == BidQuadLevel
+}
+
+func (g *Game) validBidsForPlayer(player *Player, level Rank) []Bid {
+	possibleBids := CanBid(player, level)
+	validBids := make([]Bid, 0, len(possibleBids))
+	for _, bid := range possibleBids {
+		if g.CurrentBid == nil || CanOverrideBid(bid, *g.CurrentBid) {
+			validBids = append(validBids, bid)
 		}
 	}
+	return validBids
+}
+
+func (g *Game) aiBidSimple(player *Player, validBids []Bid) *Bid {
 	for _, bid := range validBids {
 		if bid.Type == BidQuadLevel {
 			return &bid
@@ -320,6 +587,20 @@ func (g *Game) aiBidSimple(player *Player, validBids []Bid) *Bid {
 		}
 	}
 	return nil
+}
+
+func bidDisplayText(bid Bid) string {
+	if bid.Suit == SuitJoker || bid.Type == BidPairJoker {
+		return bid.Type.String()
+	}
+	return bid.Suit.String() + " " + bid.Type.String()
+}
+
+func trumpDisplayName(suit Suit) string {
+	if suit == SuitJoker {
+		return "无主"
+	}
+	return suit.String()
 }
 
 // DiscardBottom handles the dealer picking up and discarding bottom cards
@@ -429,18 +710,122 @@ func (g *Game) PlayTrickFromLead(leadPlayer PlayerPosition) (PlayerPosition, boo
 	return winner, false
 }
 
+func (g *Game) otherHands(pos PlayerPosition) [][]Card {
+	otherHands := make([][]Card, 0, 3)
+	for i := range g.Players {
+		if i != int(pos) && g.Players[i] != nil {
+			otherHands = append(otherHands, g.Players[i].Hand)
+		}
+	}
+	return otherHands
+}
+
+func resolveLeadingThrow(cards []Card, otherHands [][]Card, trumpSuit Suit, level Rank) ([]Card, bool) {
+	if len(cards) <= 1 {
+		return cards, ValidatePlay(cards, nil, nil, otherHands, trumpSuit, level)
+	}
+	firstSuit := EffectiveSuit(cards[0], trumpSuit, level)
+	for _, c := range cards[1:] {
+		if EffectiveSuit(c, trumpSuit, level) != firstSuit {
+			return nil, false
+		}
+	}
+	groups := AnalyzePlay(cards, trumpSuit, level)
+	totalCards := 0
+	for _, group := range groups {
+		totalCards += len(group.Cards)
+	}
+	if totalCards != len(cards) {
+		return nil, false
+	}
+	resolved := ResolveThrow(cards, otherHands, trumpSuit, level)
+	if len(resolved) == 0 {
+		return nil, false
+	}
+	if !ValidatePlay(resolved, nil, resolved, otherHands, trumpSuit, level) {
+		return nil, false
+	}
+	return resolved, true
+}
+
+func findFirstValidPlay(hand []Card, leadCards []Card, otherHands [][]Card, trumpSuit Suit, level Rank) []Card {
+	if len(hand) == 0 {
+		return nil
+	}
+	if len(leadCards) == 0 {
+		return []Card{hand[0]}
+	}
+
+	need := len(leadCards)
+	if need > len(hand) {
+		return nil
+	}
+	leadSuit := EffectiveSuit(leadCards[0], trumpSuit, level)
+	leadSuitCards := make([]Card, 0, len(hand))
+	offSuitCards := make([]Card, 0, len(hand))
+	for _, card := range hand {
+		if EffectiveSuit(card, trumpSuit, level) == leadSuit {
+			leadSuitCards = append(leadSuitCards, card)
+		} else {
+			offSuitCards = append(offSuitCards, card)
+		}
+	}
+
+	tryCombinations := func(prefix []Card, pool []Card, choose int) []Card {
+		if choose < 0 || choose > len(pool) {
+			return nil
+		}
+		candidate := append([]Card(nil), prefix...)
+		limit := 25000
+		var search func(start int, remaining int) []Card
+		search = func(start int, remaining int) []Card {
+			if limit <= 0 {
+				return nil
+			}
+			if remaining == 0 {
+				limit--
+				play := append([]Card(nil), candidate...)
+				if ValidatePlay(play, leadCards, hand, otherHands, trumpSuit, level) {
+					return play
+				}
+				return nil
+			}
+			for i := start; i <= len(pool)-remaining; i++ {
+				candidate = append(candidate, pool[i])
+				if found := search(i+1, remaining-1); found != nil {
+					return found
+				}
+				candidate = candidate[:len(candidate)-1]
+			}
+			return nil
+		}
+		return search(0, choose)
+	}
+
+	if len(leadSuitCards) >= need {
+		if found := tryCombinations(nil, leadSuitCards, need); found != nil {
+			return found
+		}
+	} else if len(leadSuitCards) > 0 {
+		if found := tryCombinations(leadSuitCards, offSuitCards, need-len(leadSuitCards)); found != nil {
+			return found
+		}
+	} else {
+		if found := tryCombinations(nil, hand, need); found != nil {
+			return found
+		}
+	}
+
+	return nil
+}
+
 // humanPlayCards handles human play (card selection)
 func (g *Game) humanPlayCards(player *Player, trick *Trick) ([]Card, bool) {
 	level := g.DealerLevel()
 	g.setPhase(baseui.PhasePlaying)
 
 	// Build other players' hands for 甩牌 validation
-	otherHands := make([][]Card, 0, 3)
-	for i := range g.Players {
-		if i != int(player.Position) {
-			otherHands = append(otherHands, g.Players[i].Hand)
-		}
-	}
+	otherHands := g.otherHands(player.Position)
 
 	for {
 		action, restarted := g.waitAction()
@@ -460,11 +845,14 @@ func (g *Game) humanPlayCards(player *Player, trick *Trick) ([]Card, bool) {
 				leadCards = trick.LeadCards()
 			}
 
-			if ValidatePlay(cards, leadCards, player.Hand, otherHands, g.TrumpSuit, level) {
-				// If leading with multiple cards (throw), resolve: only throw if all max, otherwise play smallest
-				if len(leadCards) == 0 && len(cards) > 1 {
-					cards = ResolveThrow(cards, otherHands, g.TrumpSuit, level)
+			if len(leadCards) == 0 && len(cards) > 1 {
+				if resolved, ok := resolveLeadingThrow(cards, otherHands, g.TrumpSuit, level); ok {
+					g.clearSelection()
+					return resolved, false
 				}
+			}
+
+			if ValidatePlay(cards, leadCards, player.Hand, otherHands, g.TrumpSuit, level) {
 				g.clearSelection()
 				return cards, false
 			}
@@ -480,14 +868,24 @@ func (g *Game) humanPlayCards(player *Player, trick *Trick) ([]Card, bool) {
 	}
 }
 
-// PlayHand plays a complete hand (up to 52 tricks)
+func (g *Game) allPlayersHaveCards() bool {
+	for _, player := range g.Players {
+		if player == nil || len(player.Hand) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// PlayHand plays a complete hand. Multi-card leads can end the hand before 52 tricks.
 func (g *Game) PlayHand() bool {
 	g.TrickCount = 0
 	g.TeamScore = [2]int{0, 0}
 
 	leadPlayer := g.Dealer
+	var lastWinningPlay []Card
 
-	for g.TrickCount < 52 {
+	for g.allPlayersHaveCards() {
 		g.setPhase(baseui.PhasePlaying)
 		winner, restarted := g.PlayTrickFromLead(leadPlayer)
 		if restarted {
@@ -497,6 +895,7 @@ func (g *Game) PlayHand() bool {
 		points := g.CurrentTrick.Points()
 		winnerTeam := PlayerTeam(winner)
 		g.TeamScore[winnerTeam] += points
+		lastWinningPlay = append(lastWinningPlay[:0], g.CurrentTrick.Plays[winner]...)
 
 		// Clear trick display and continue directly (no overlay)
 		g.uiTrickWinner = winner
@@ -507,7 +906,12 @@ func (g *Game) PlayHand() bool {
 	}
 
 	g.handsPlayed++
-	g.HandleBottomScore()
+	bottomResult := g.HandleBottomScore(lastWinningPlay)
+	if g.shouldRevealBottom(bottomResult) {
+		if g.ShowBottomScore(bottomResult) {
+			return true
+		}
+	}
 	if g.HandleUpgrade() {
 		return true
 	}
@@ -515,68 +919,89 @@ func (g *Game) PlayHand() bool {
 }
 
 // HandleBottomScore handles the bottom card scoring
-func (g *Game) HandleBottomScore() {
+func (g *Game) HandleBottomScore(winningPlay []Card) BottomScoreResult {
 	lastWinnerTeam := PlayerTeam(g.TrickWinner)
 	dealerTeam := g.DealerTeam()
+	bottomPoints := 0
+	for _, c := range g.BottomCards {
+		bottomPoints += c.Points()
+	}
+	result := BottomScoreResult{
+		Captured:   lastWinnerTeam != dealerTeam,
+		Winner:     g.TrickWinner,
+		BasePoints: bottomPoints,
+		Multiplier: 1,
+	}
 
 	if lastWinnerTeam != dealerTeam {
-		bottomPoints := 0
-		for _, c := range g.BottomCards {
-			bottomPoints += c.Points()
-		}
+		multiplier := CalculateBottomMultiplier(winningPlay, g.TrumpSuit, g.DealerLevel())
+		totalBottom := bottomPoints * multiplier
+		result.Multiplier = multiplier
+		result.TotalPoints = totalBottom
 
 		if bottomPoints > 0 {
-			multiplier := CalculateBottomMultiplier(g.CurrentTrick.Plays[g.TrickWinner], g.TrumpSuit, g.DealerLevel())
-			totalBottom := bottomPoints * multiplier
 			g.TeamScore[lastWinnerTeam] += totalBottom
 		}
 	}
+	return result
+}
+
+func (g *Game) shouldRevealBottom(result BottomScoreResult) bool {
+	if result.Captured {
+		return true
+	}
+	return g.TeamScore[g.OpponentTeam()] >= 160
+}
+
+func (g *Game) ShowBottomScore(result BottomScoreResult) bool {
+	var msg string
+	if result.Captured {
+		msg = fmt.Sprintf("抠底！%s拿到底牌\n底牌原分：%d\n倍率：x%d\n底牌得分：%d",
+			formatPosition(result.Winner), result.BasePoints, result.Multiplier, result.TotalPoints)
+	} else {
+		msg = fmt.Sprintf("本局已达分，亮出底牌\n庄家守住最后一墩\n底牌原分：%d\n底牌得分：0", result.BasePoints)
+	}
+	g.setPhase(baseui.PhaseHandResult)
+	g.showMessage(msg, []baseui.ButtonSpec{{ID: string(baseui.ActionConfirm), Label: "继续结算", Enabled: true}})
+	_, _, restarted := g.waitActionOrTimeout(8 * time.Second)
+	if restarted {
+		return true
+	}
+	g.showMessage("", nil)
+	return false
 }
 
 // HandleUpgrade determines the upgrade result
 func (g *Game) HandleUpgrade() bool {
+	startLevels := g.Level
 	dealerTeam := g.DealerTeam()
 	opponentTeam := g.OpponentTeam()
 	opponentScore := g.TeamScore[opponentTeam]
 
 	var upgradeTeam Team
 	var upgradeCount int
-	newDealer := g.Dealer.Next()
+	newDealer := g.Dealer.Partner()
 
 	var resultMsg string
 
 	switch {
-	case opponentScore == 0:
+	case opponentScore < 160:
 		upgradeTeam = dealerTeam
-		upgradeCount = 3
-		resultMsg = "大光！庄家方连升3级！"
-	case opponentScore < 80: // 4-deck: doubled from 40
-		upgradeTeam = dealerTeam
-		upgradeCount = 2
-		resultMsg = "庄家方连升2级！"
-	case opponentScore < 160: // 4-deck: doubled from 80
-		upgradeTeam = dealerTeam
-		upgradeCount = 1
-		resultMsg = "庄家方升1级！"
-	case opponentScore < 240: // 4-deck: doubled from 120
-		upgradeCount = 0
-		newDealer = g.Dealer.Next()
-		resultMsg = "闲家上台！换庄！"
-	case opponentScore < 320: // 4-deck: doubled from 160
-		upgradeTeam = opponentTeam
-		upgradeCount = 1
-		newDealer = g.Dealer.Next()
-		resultMsg = "闲家上台并升1级！"
-	case opponentScore < 400: // 4-deck: doubled from 200
-		upgradeTeam = opponentTeam
-		upgradeCount = 2
-		newDealer = g.Dealer.Next()
-		resultMsg = "闲家上台并连升2级！"
+		upgradeCount = (160 - opponentScore + 39) / 40
+		if upgradeCount <= 1 {
+			resultMsg = "庄家方守庄并升1级！"
+		} else {
+			resultMsg = fmt.Sprintf("庄家方守庄并连升%d级！", upgradeCount)
+		}
 	default:
 		upgradeTeam = opponentTeam
-		upgradeCount = 2 + (opponentScore-400)/80
+		upgradeCount = 1 + (opponentScore-160)/40
 		newDealer = g.Dealer.Next()
-		resultMsg = fmt.Sprintf("闲家上台并连升%d级！", upgradeCount)
+		if upgradeCount <= 1 {
+			resultMsg = "闲家上台并升1级！"
+		} else {
+			resultMsg = fmt.Sprintf("闲家上台并连升%d级！", upgradeCount)
+		}
 	}
 
 	if upgradeCount > 0 {
@@ -585,6 +1010,20 @@ func (g *Game) HandleUpgrade() bool {
 		}
 		resultMsg += fmt.Sprintf("\n%s方升级至 %s", formatTeam(upgradeTeam), LevelDisplayName(g.Level[upgradeTeam]))
 	}
+
+	if g.flowTestMode {
+		for team := range g.Level {
+			g.Level[team] = NextLevel(startLevels[team])
+		}
+		resultMsg += fmt.Sprintf("\n流程测试：双方推进至 我方%s / 敌方%s",
+			LevelDisplayName(g.Level[Team0]), LevelDisplayName(g.Level[Team1]))
+	}
+
+	g.lastResultSummary = fmt.Sprintf("第%d局 %s | 我方%s 敌方%s",
+		g.handsPlayed,
+		strings.Join(strings.Fields(resultMsg), " "),
+		LevelDisplayName(g.Level[Team0]),
+		LevelDisplayName(g.Level[Team1]))
 
 	// Show result
 	msg := fmt.Sprintf("本局结束！\n庄家方（%s）得分：%d\n闲家方（%s）得分：%d\n%s\n下一局庄家：%s",
@@ -601,7 +1040,7 @@ func (g *Game) HandleUpgrade() bool {
 	}
 
 	g.setPhase(baseui.PhaseHandResult)
-	g.showMessage(msg, []baseui.ButtonSpec{{ID: string(baseui.ActionConfirm), Label: "按任意键继续 / 5秒后自动开始", Enabled: true}})
+	g.showMessage(msg, []baseui.ButtonSpec{{ID: string(baseui.ActionConfirm), Label: "下一局", Enabled: true}})
 	_, _, restarted := g.waitActionOrTimeout(5 * time.Second)
 	if restarted {
 		return true
@@ -651,31 +1090,6 @@ func (g *Game) Run() {
 				break
 			}
 
-			g.setPhase(baseui.PhaseBidding)
-			if g.RunBiddingPhase() {
-				restarted = true
-				break
-			}
-
-			if g.CurrentBid == nil {
-				// No one bid: flip first bottom card to determine trump (already done in RunBiddingPhase)
-				flipSuit := g.TrumpSuit
-				flipMsg := "无人亮主，翻底牌"
-				if flipSuit == SuitJoker {
-					flipMsg += "：无主（翻到王）"
-				} else {
-					flipMsg += "：" + flipSuit.String() + "作主"
-				}
-				g.setPhase(baseui.PhaseBidding)
-				g.showMessage(flipMsg, []baseui.ButtonSpec{{ID: string(baseui.ActionConfirm), Label: "[Enter:继续]", Enabled: true}})
-				if _, restartedWait := g.waitAction(); restartedWait {
-					restarted = true
-					break
-				}
-				g.showMessage("", nil)
-				// Continue to discard phase, do NOT re-deal
-			}
-
 			g.setPhase(baseui.PhaseDiscard)
 			if g.DiscardBottom() {
 				restarted = true
@@ -703,14 +1117,18 @@ func (g *Game) Run() {
 
 func (g *Game) setPhase(phase baseui.UIPhase) {
 	g.uiPhase = phase
-	g.ui.SetPhase(phase)
+	if g.ui != nil {
+		g.ui.SetPhase(phase)
+	}
 	g.render()
 }
 
 func (g *Game) showMessage(msg string, buttons []baseui.ButtonSpec) {
 	g.uiMessage = msg
 	g.uiButtons = buttons
-	g.ui.ShowMessage(msg, buttons)
+	if g.ui != nil {
+		g.ui.ShowMessage(msg, buttons)
+	}
 	g.render()
 }
 
@@ -805,6 +1223,30 @@ func (g *Game) buildHintCardIdx() []int {
 	if len(suggested) == 0 {
 		return nil
 	}
+	var leadCards []Card
+	if g.CurrentTrick.PlayerCount() > 0 {
+		leadCards = g.CurrentTrick.LeadCards()
+	}
+	otherHands := clone.otherHands(PositionSouth)
+	if len(leadCards) == 0 && len(suggested) > 1 {
+		if resolved, ok := resolveLeadingThrow(suggested, otherHands, g.TrumpSuit, g.DealerLevel()); ok {
+			suggested = resolved
+		}
+	}
+	if !ValidatePlay(suggested, leadCards, clone.Players[PositionSouth].Hand, otherHands, g.TrumpSuit, g.DealerLevel()) {
+		suggested = aiSafePlay(clone.Players[PositionSouth], g.CurrentTrick, g.TrumpSuit, g.DealerLevel())
+		if len(leadCards) == 0 && len(suggested) > 1 {
+			if resolved, ok := resolveLeadingThrow(suggested, otherHands, g.TrumpSuit, g.DealerLevel()); ok {
+				suggested = resolved
+			}
+		}
+		if !ValidatePlay(suggested, leadCards, clone.Players[PositionSouth].Hand, otherHands, g.TrumpSuit, g.DealerLevel()) {
+			suggested = findFirstValidPlay(clone.Players[PositionSouth].Hand, leadCards, otherHands, g.TrumpSuit, g.DealerLevel())
+			if len(suggested) == 0 {
+				return nil
+			}
+		}
+	}
 	indices := make([]int, 0, len(suggested))
 	used := map[int]bool{}
 	for _, want := range suggested {
@@ -829,24 +1271,35 @@ func (g *Game) buildHintCardIdx() []int {
 }
 
 func (g *Game) UISnapshot() baseui.TableView {
+	handNumber := g.handsPlayed + 1
+	if g.uiPhase == baseui.PhaseHandResult || g.Phase == PhaseGameOver {
+		handNumber = g.handsPlayed
+	}
+	if handNumber < 1 {
+		handNumber = 1
+	}
 	view := baseui.TableView{
-		Phase:             g.uiPhase,
-		TrumpSuit:         g.TrumpSuit.String(),
-		Dealer:            formatPosition(g.Dealer),
-		DealerLevel:       LevelDisplayName(g.DealerLevel()),
-		OpponentLevel:     LevelDisplayName(g.Level[g.OpponentTeam()]),
-		TeamScore:         g.TeamScore,
-		TrickCount:        g.TrickCount,
-		Message:           g.uiMessage,
-		Buttons:           append([]baseui.ButtonSpec(nil), g.uiButtons...),
-		BidChoices:        append([]baseui.BidChoice(nil), g.uiBidChoices...),
-		WaitingForHuman:   g.uiWaitingForHuman,
-		SelectedIdx:       map[int]bool{},
-		DiscardCount:      g.uiDiscardCount,
-		TrickWinner:       formatPosition(g.uiTrickWinner),
-		TrickPoints:       g.uiTrickPoints,
-		DealCounts:        g.uiDealCounts,
-		CurrentTrick:      map[string][]baseui.CardView{},
+		Phase:           g.uiPhase,
+		TrumpSuit:       g.TrumpSuit.String(),
+		Dealer:          formatPosition(g.Dealer),
+		DealerLevel:     LevelDisplayName(g.DealerLevel()),
+		OpponentLevel:   LevelDisplayName(g.Level[g.OpponentTeam()]),
+		MyTeamLevel:     LevelDisplayName(g.Level[Team0]),
+		EnemyTeamLevel:  LevelDisplayName(g.Level[Team1]),
+		HandNumber:      handNumber,
+		LastResult:      g.lastResultSummary,
+		TeamScore:       g.TeamScore,
+		TrickCount:      g.TrickCount,
+		Message:         g.uiMessage,
+		Buttons:         append([]baseui.ButtonSpec(nil), g.uiButtons...),
+		BidChoices:      append([]baseui.BidChoice(nil), g.uiBidChoices...),
+		WaitingForHuman: g.uiWaitingForHuman,
+		SelectedIdx:     map[int]bool{},
+		DiscardCount:    g.uiDiscardCount,
+		TrickWinner:     formatPosition(g.uiTrickWinner),
+		TrickPoints:     g.uiTrickPoints,
+		DealCounts:      g.uiDealCounts,
+		CurrentTrick:    map[string][]baseui.CardView{},
 	}
 	for k, v := range g.uiSelectedIdx {
 		view.SelectedIdx[k] = v
@@ -870,33 +1323,34 @@ func (g *Game) UISnapshot() baseui.TableView {
 			if p.Position == PositionSouth {
 				g.drawOrder = append(g.drawOrder[:0], drawOrder...)
 			}
-			for _, c := range drawOrder {
-				pv.HandCards = append(pv.HandCards, baseui.CardView{
-					Label:         c.String(),
-					Suit:          c.Suit.Symbol(),
-					Rank:          c.Rank.String(),
-					SuitNum:       int(c.Suit),
-					RankNum:       int(c.Rank),
-					FaceUp:        true,
-					Trump:         IsTrump(c, g.TrumpSuit, g.DealerLevel()),
-					EffectiveSuit: EffectiveSuit(c, g.TrumpSuit, g.DealerLevel()).String(),
-					IsTractor:     tractorMarks[c],
-				})
+			for idx, c := range drawOrder {
+				if p.Position == PositionSouth && g.uiDealCardActive && c == g.uiDealCard && !view.DealAnimation.Active {
+					view.DealAnimation = baseui.DealAnimationView{
+						Active:    true,
+						Card:      g.cardView(c, false),
+						Progress:  g.uiDealProgress,
+						HandIndex: idx,
+					}
+				}
+				pv.HandCards = append(pv.HandCards, g.cardView(c, tractorMarks[c]))
 			}
 		}
 		if g.CurrentTrick != nil {
 			if cards, ok := g.CurrentTrick.Plays[p.Position]; ok {
 				for _, c := range cards {
-					card := baseui.CardView{Label: c.String(), Suit: c.Suit.Symbol(), Rank: c.Rank.String(), SuitNum: int(c.Suit), RankNum: int(c.Rank), FaceUp: true, Trump: IsTrump(c, g.TrumpSuit, g.DealerLevel())}
+					card := g.cardView(c, false)
 					pv.PlayedCards = append(pv.PlayedCards, card)
 					view.CurrentTrick[formatPosition(p.Position)] = append(view.CurrentTrick[formatPosition(p.Position)], card)
 				}
 			}
 		}
+		for _, c := range g.uiBidReveals[p.Position] {
+			pv.BidCards = append(pv.BidCards, g.cardView(c, false))
+		}
 		view.Players[i] = pv
 	}
 	for _, c := range g.BottomCards {
-		view.BottomCards = append(view.BottomCards, baseui.CardView{Label: c.String(), Suit: c.Suit.Symbol(), Rank: c.Rank.String(), SuitNum: int(c.Suit), RankNum: int(c.Rank), FaceUp: true, Trump: IsTrump(c, g.TrumpSuit, g.DealerLevel())})
+		view.BottomCards = append(view.BottomCards, g.cardView(c, false))
 	}
 
 	// --- Plan C: enhanced status panel fields ---
@@ -929,6 +1383,20 @@ func (g *Game) UISnapshot() baseui.TableView {
 	view.HintCardIdx = g.buildHintCardIdx()
 	view.CanHint = len(view.HintCardIdx) > 0
 	return view
+}
+
+func (g *Game) cardView(c Card, isTractor bool) baseui.CardView {
+	return baseui.CardView{
+		Label:         c.String(),
+		Suit:          c.Suit.Symbol(),
+		Rank:          c.Rank.String(),
+		SuitNum:       int(c.Suit),
+		RankNum:       int(c.Rank),
+		FaceUp:        true,
+		Trump:         IsTrump(c, g.TrumpSuit, g.DealerLevel()),
+		EffectiveSuit: EffectiveSuit(c, g.TrumpSuit, g.DealerLevel()).String(),
+		IsTractor:     isTractor,
+	}
 }
 
 func formatTeam(team Team) string {

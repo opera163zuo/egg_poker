@@ -18,9 +18,15 @@ import (
 // ════════════════════════════════════════════════════════════════════════════
 
 type GUI struct {
-	st        *state
-	mouseDown bool
-	sc        ScaleCtx // 当前缩放上下文
+	st            *state
+	mouseDown     bool
+	autoplay      bool
+	autoDelay     time.Duration
+	autoMaxSleep  time.Duration
+	autoLastKey   string
+	autoReadyAt   time.Time
+	autoSubmitted bool
+	sc            ScaleCtx // 当前缩放上下文
 
 	// 外部 letterbox 区域填充色
 	letterboxColor color.RGBA
@@ -29,6 +35,7 @@ type GUI struct {
 func New() *GUI {
 	return &GUI{
 		st:             &state{actionCh: make(chan baseui.UIAction, 16), selected: map[int]bool{}},
+		autoDelay:      550 * time.Millisecond,
 		letterboxColor: color.RGBA{0x0a, 0x0a, 0x0a, 0xff}, // 深灰
 	}
 }
@@ -53,6 +60,20 @@ func (g *GUI) Run(loop func()) error {
 }
 
 func (g *GUI) Close() error { return nil }
+
+func (g *GUI) SetAutoplay(enabled bool) {
+	g.autoplay = enabled
+}
+
+func (g *GUI) SetAutoplayFast(enabled bool) {
+	if enabled {
+		g.autoDelay = 45 * time.Millisecond
+		g.autoMaxSleep = 70 * time.Millisecond
+		return
+	}
+	g.autoDelay = 550 * time.Millisecond
+	g.autoMaxSleep = 0
+}
 
 func (g *GUI) Render(view baseui.TableView) {
 	g.st.mu.Lock()
@@ -106,12 +127,72 @@ func (g *GUI) SetPhase(phase baseui.UIPhase) {
 	g.st.mu.Unlock()
 }
 
-func (g *GUI) SleepForRedraw(d time.Duration) { time.Sleep(d) }
+func (g *GUI) SleepForRedraw(d time.Duration) {
+	if g.autoplay && g.autoMaxSleep > 0 && d > g.autoMaxSleep {
+		d = g.autoMaxSleep
+	}
+	time.Sleep(d)
+}
 
 func (g *GUI) Update() error {
 	g.updateInput()
+	g.updateAutoplay()
 	return nil
 
+}
+
+func (g *GUI) updateAutoplay() {
+	if !g.autoplay {
+		return
+	}
+
+	g.st.mu.RLock()
+	view := g.st.view
+	g.st.mu.RUnlock()
+
+	action, _, ok := baseui.AutoActionFromView(view)
+	if !ok {
+		g.autoLastKey = ""
+		g.autoSubmitted = false
+		return
+	}
+
+	key := baseui.AutoActionKey(view, action)
+	now := time.Now()
+	if key != g.autoLastKey {
+		g.autoLastKey = key
+		delay := g.autoDelay
+		if delay <= 0 {
+			delay = 550 * time.Millisecond
+		}
+		if view.Phase == baseui.PhaseHandResult {
+			delay = 1200 * time.Millisecond
+		}
+		if view.Phase == baseui.PhaseGameOver {
+			delay = 2000 * time.Millisecond
+		}
+		g.autoReadyAt = now.Add(delay)
+		g.autoSubmitted = false
+		if len(action.CardIdx) > 0 {
+			g.st.mu.Lock()
+			g.st.selected = map[int]bool{}
+			for _, idx := range action.CardIdx {
+				g.st.selected[idx] = true
+			}
+			g.st.mu.Unlock()
+		}
+		return
+	}
+
+	if g.autoSubmitted || now.Before(g.autoReadyAt) {
+		return
+	}
+
+	select {
+	case g.st.actionCh <- action:
+		g.autoSubmitted = true
+	default:
+	}
 }
 
 // Layout 返回实际窗口尺寸，禁止 Ebitengine 内置缩放。

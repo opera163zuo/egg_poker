@@ -35,8 +35,8 @@ func (p PlayerPosition) Next() PlayerPosition {
 type Team int
 
 const (
-	Team0 Team = 0 // South+North
-	Team1 Team = 1 // West+East
+	Team0 Team = 0 // 下+上
+	Team1 Team = 1 // 左+右
 )
 
 func PlayerTeam(pos PlayerPosition) Team {
