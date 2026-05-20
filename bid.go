@@ -1,7 +1,5 @@
 package main
 
-import "fmt"
-
 // BidType represents the type of bid
 type BidType int
 
@@ -119,121 +117,6 @@ func CanBid(player *Player, level Rank) []Bid {
 // CanOverrideBid checks if a new bid can override the current bid
 func CanOverrideBid(newBid, currentBid Bid) bool {
 	return newBid.Priority > currentBid.Priority
-}
-
-// BidPhase handles the bidding phase of the game
-// Returns the winning bid (or nil if no one bid)
-type BidPhase struct {
-	players    [4]*Player
-	level      Rank
-	currentBid *Bid
-	bidHistory []Bid
-}
-
-func NewBidPhase(players [4]*Player, level Rank) *BidPhase {
-	return &BidPhase{
-		players: players,
-		level:   level,
-	}
-}
-
-// Run executes the bidding phase
-// In the simple rule: go around once, highest bid wins
-func (bp *BidPhase) Run() *Bid {
-	// Each player gets one chance to bid
-	for i := 0; i < 4; i++ {
-		pos := PlayerPosition(i)
-		player := bp.players[pos]
-
-		possibleBids := CanBid(player, bp.level)
-
-		// Filter out bids that can't override current
-		var validBids []Bid
-		for _, bid := range possibleBids {
-			if bp.currentBid == nil || CanOverrideBid(bid, *bp.currentBid) {
-				validBids = append(validBids, bid)
-			}
-		}
-
-		if len(validBids) == 0 {
-			if player.IsHuman {
-				fmt.Printf("你没有可以亮主的牌。\n")
-			}
-			continue
-		}
-
-		if player.IsHuman {
-			// Let human choose
-			bp.humanBid(player, validBids)
-		} else {
-			// AI decides
-			bp.aiBid(player, validBids)
-		}
-	}
-
-	return bp.currentBid
-}
-
-func (bp *BidPhase) humanBid(player *Player, validBids []Bid) {
-	fmt.Printf("\n你可以亮主：\n")
-	for i, bid := range validBids {
-		suitName := "无主"
-		if bid.Suit != SuitJoker {
-			suitName = bid.Suit.String()
-		}
-		fmt.Printf("  %d. %s %s\n", i+1, bid.Type.String(), suitName)
-	}
-	fmt.Printf("  0. 不亮\n")
-	fmt.Printf("请选择：")
-
-	var choice int
-	fmt.Scanln(&choice)
-
-	if choice >= 1 && choice <= len(validBids) {
-		bid := validBids[choice-1]
-		bp.currentBid = &bid
-		bp.bidHistory = append(bp.bidHistory, bid)
-		suitName := "无主"
-		if bid.Suit != SuitJoker {
-			suitName = bid.Suit.String()
-		}
-		fmt.Printf("你亮主：%s %s\n", bid.Type.String(), suitName)
-	}
-}
-
-func (bp *BidPhase) aiBid(player *Player, validBids []Bid) {
-	for _, bid := range validBids {
-		if bid.Type == BidQuadLevel {
-			bp.currentBid = &bid
-			bp.bidHistory = append(bp.bidHistory, bid)
-			fmt.Printf("%s 亮主：%s %s\n", formatPosition(player.Position), bid.Type.String(), bid.Suit.String())
-			return
-		}
-	}
-	for _, bid := range validBids {
-		if bid.Type == BidTripleLevel {
-			bp.currentBid = &bid
-			bp.bidHistory = append(bp.bidHistory, bid)
-			fmt.Printf("%s 亮主：%s %s\n", formatPosition(player.Position), bid.Type.String(), bid.Suit.String())
-			return
-		}
-	}
-	for _, bid := range validBids {
-		if bid.Type == BidPairLevel {
-			bp.currentBid = &bid
-			bp.bidHistory = append(bp.bidHistory, bid)
-			fmt.Printf("%s 亮主：%s %s\n", formatPosition(player.Position), bid.Type.String(), bid.Suit.String())
-			return
-		}
-	}
-	for _, bid := range validBids {
-		if bid.Type == BidSingleLevel {
-			bp.currentBid = &bid
-			bp.bidHistory = append(bp.bidHistory, bid)
-			fmt.Printf("%s 亮主：%s %s\n", formatPosition(player.Position), bid.Type.String(), bid.Suit.String())
-			return
-		}
-	}
 }
 
 // GetTrumpSuit returns the trump suit from the bid result
