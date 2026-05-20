@@ -46,6 +46,9 @@ func (g *GUI) Init() error {
 	ebiten.SetWindowSize(RefWidth*2, RefHeight*2)
 	// 通知 Ebitengine 我们需要高 DPI 渲染
 	ebiten.SetWindowTitle("upgrade_poker - Ebitengine GUI")
+	if icons, err := LoadWindowIcons(); err == nil {
+		ebiten.SetWindowIcon(icons)
+	}
 	if err := EnsureImagesLoaded(); err != nil {
 		return fmt.Errorf("加载牌面资源失败: %w", err)
 	}
