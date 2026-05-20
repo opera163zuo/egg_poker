@@ -10,7 +10,7 @@ import (
 )
 
 // ════════════════════════════════════════════════════════════════════════════
-// 方案二：GUI 核心
+// GUI 核心
 //
 // - 不再使用 640×480 离屏缓冲 + 二次放大
 // - Layout() 返回实际窗口尺寸，Draw() 直接渲染到 screen
@@ -45,7 +45,7 @@ func (g *GUI) Init() error {
 	// 窗口初始大小：设计尺寸 * 2（1280×960），适配常见 100%~200% 缩放
 	ebiten.SetWindowSize(RefWidth*2, RefHeight*2)
 	// 通知 Ebitengine 我们需要高 DPI 渲染
-	ebiten.SetWindowTitle("upgrade_poker - Ebitengine GUI")
+	ebiten.SetWindowTitle("升级（拖拉机）")
 	if icons, err := LoadWindowIcons(); err == nil {
 		ebiten.SetWindowIcon(icons)
 	}

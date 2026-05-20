@@ -14,7 +14,7 @@ import (
 )
 
 // ════════════════════════════════════════════════════════════════════════════
-// 方案二：渲染实现
+// 渲染实现
 //
 // 所有坐标均为物理像素。
 // 字体按物理 DPI/字号创建，无低分辨率栅格化后放大的问题。
@@ -55,26 +55,6 @@ func (g *GUI) physText(dst *ebiten.Image, s string, x, y int, clr color.Color) {
 		fnt = uiFontFace()
 	}
 	text.Draw(dst, s, fnt, x, y, clr)
-}
-
-// physTextBadge 绘制带背景的 badge
-func (g *GUI) physTextBadge(dst *ebiten.Image, s string, x, y, padX, padY int,
-	fill color.Color, border color.Color, textColor color.Color) {
-
-	charW := int(g.sc.FontSize() * 0.55)
-	if charW < 4 {
-		charW = 4
-	}
-	lineH := int(g.sc.FontSize() * 1.2)
-	if lineH < 10 {
-		lineH = 10
-	}
-	width := len([]rune(s))*charW + padX*2
-	height := lineH + padY*2
-	top := y - lineH/2 - padY
-	resetFillRect(dst, x-padX, top, width, height, fill)
-	resetStrokeRect(dst, x-padX, top, width, height, 1, border)
-	g.physText(dst, s, x, y, textColor)
 }
 
 // southSlot 下方玩家牌槽位（物理坐标）
@@ -144,44 +124,6 @@ func (g *GUI) drawOldStatusBox(screen *ebiten.Image, x, y, w, h int,
 	g.physText(screen, label, textX, textY, textColor)
 }
 
-func (g *GUI) drawBidderStatusCell(screen *ebiten.Image, x, y, w, h int,
-	direction string, directionColor color.Color, suitSymbol string, suitColor color.Color, fill, border color.Color) {
-
-	resetFillRect(screen, x, y, w, h, fill)
-	resetStrokeRect(screen, x, y, w, h, 1, border)
-
-	textX := x + g.sc.PXAbsolute(5)
-	textY := y + h/2 + int(g.sc.FontSize()*0.33)
-	g.physText(screen, direction, textX, textY, directionColor)
-
-	if icon := suitIconImage(suitSymbol); icon != nil {
-		iconSize := h - g.sc.PXAbsolute(6)
-		if iconSize < g.sc.PXAbsolute(12) {
-			iconSize = g.sc.PXAbsolute(12)
-		}
-		iconX := x + w - iconSize - g.sc.PXAbsolute(4)
-		iconY := y + (h-iconSize)/2
-		op := &ebiten.DrawImageOptions{}
-		sw, sh := icon.Bounds().Dx(), icon.Bounds().Dy()
-		op.GeoM.Scale(float64(iconSize)/float64(sw), float64(iconSize)/float64(sh))
-		op.GeoM.Translate(float64(iconX), float64(iconY))
-		screen.DrawImage(icon, op)
-		return
-	}
-
-	g.physText(screen, suitSymbol, x+w-g.sc.PXAbsolute(18), textY, suitColor)
-}
-
-func suitIconImage(symbol string) *ebiten.Image {
-	return SuitIcon(symbol)
-}
-
-func (g *GUI) drawLevelPairPhys(screen *ebiten.Image, x, y, w, h int,
-	ourLevel, oppLevel string) {
-	// Kept for backward compatibility; no longer used.
-	// The new layout uses 5 vertical status boxes via drawInfoBar.
-}
-
 func (g *GUI) statusLine(view baseui.TableView, selected map[int]bool) string {
 	switch view.Phase {
 	case baseui.PhaseDealing:
@@ -193,7 +135,7 @@ func (g *GUI) statusLine(view baseui.TableView, selected map[int]bool) string {
 		if len(view.BidChoices) == 0 {
 			return "叫主阶段，等待玩家亮主..."
 		}
-		return "请选择亮主花色 / 反主 / B确认 P不亮"
+		return "请选择亮主花色"
 	case baseui.PhaseDiscard:
 		return fmt.Sprintf("请垫底牌（已选 %d/8） / Enter 扣底", len(selected))
 	case baseui.PhasePlaying:
@@ -202,7 +144,7 @@ func (g *GUI) statusLine(view baseui.TableView, selected map[int]bool) string {
 			if view.CanHint {
 				hint = " / H 提示"
 			}
-			return fmt.Sprintf("请你出牌（已选 %d 张）/ 双击或 Enter 出牌%s", len(selected), hint)
+			return fmt.Sprintf("请你出牌（已选 %d 张）%s", len(selected), hint)
 		}
 		return "等待其他玩家出牌..."
 	case baseui.PhaseWaitTrick:
@@ -876,20 +818,6 @@ func (g *GUI) drawMenuBar(screen *ebiten.Image, view baseui.TableView) {
 		g.sc.PXAbsolute(84), g.sc.PXAbsolute(24),
 		"重新开始", baseui.UIAction{Type: baseui.ActionRestart}, restartEnabled)
 
-	tip := "Enter确认  Esc清空  H提示"
-	tipW := g.textWidth(tip) + g.sc.PXAbsolute(22)
-	tipRect := Rect{
-		X: g.sc.PX(RefWidth) - tipW - g.sc.PXAbsolute(14),
-		Y: g.sc.PX(12),
-		W: tipW,
-		H: g.sc.PXAbsolute(24),
-	}
-	drawRoundedPanel(screen, tipRect, g.sc.PXAbsolute(12), 1,
-		tintWithAlpha(panelFillColor, 0xcc), tintWithAlpha(statusRibbonBorder, 0x70))
-	g.physText(screen, tip,
-		tipRect.X+g.sc.PXAbsolute(12),
-		tipRect.Y+g.sc.PXAbsolute(16),
-		panelTextMutedColor)
 }
 
 func (g *GUI) drawTopMenuButton(screen *ebiten.Image, x, y, w, h int,
@@ -1139,9 +1067,6 @@ func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
 	titleY := panelY + g.sc.PXAbsolute(16)
 	g.physText(screen, "亮主", titleX, titleY, hiliteColor)
 
-	hintX := titleX + g.sc.PXAbsolute(34)
-	g.physText(screen, "花色下方显示可亮强度", hintX, titleY, panelTextMutedColor)
-
 	g.st.mu.RLock()
 	selectedKey := g.st.selectedBidChoice
 	g.st.mu.RUnlock()
@@ -1360,7 +1285,7 @@ func (g *GUI) drawWelcomeOverlay(screen *ebiten.Image, view baseui.TableView) {
 	subX := centerText(subtitle, subY)
 	g.physText(screen, subtitle, subX, subY, color.White)
 
-	hint := "点击左上角按钮开始游戏"
+	hint := "点击开始游戏"
 	hintY := subY + g.sc.PXAbsolute(75)
 	hintX := centerText(hint, hintY)
 	g.physText(screen, hint, hintX, hintY,
@@ -1530,7 +1455,7 @@ func cardTitle(c baseui.CardView) string {
 	return c.Label
 }
 
-// ----- 保留方法（方案二迁移）----------------------------------------------
+// ----- 亮主状态 -----------------------------------------------------------
 
 func (g *GUI) ensureBidSelectionLocked() {
 	if len(g.st.view.BidChoices) == 0 {
@@ -1579,76 +1504,4 @@ func (g *GUI) biddingRaisedCards(view baseui.TableView) map[int]bool {
 		}
 	}
 	return result
-}
-
-// drawStatusCellWithIcon 绘制带图标的状态格（图标居左，文字居右，或反之）
-// 适用于花色单元格：将 Unicode 花色字符替换为图标
-func (g *GUI) drawStatusCellWithIcon(screen *ebiten.Image, x, y, w, h int,
-	label string, textColor, fill, border color.Color, icon *ebiten.Image) {
-
-	resetFillRect(screen, x, y, w, h, fill)
-	resetStrokeRect(screen, x, y, w, h, 1, border)
-
-	if icon != nil {
-		// 绘制图标：左侧居中
-		iconPad := g.sc.PXAbsolute(4)
-		iconW := g.sc.PXAbsolute(20) // 缩放图标到合理尺寸
-		iconH := g.sc.PXAbsolute(20)
-		if iconW > w-iconPad*2 {
-			iconW = w - iconPad*2
-		}
-		if iconH > h {
-			iconH = h
-		}
-		iconX := x + iconPad
-		iconY := y + (h-iconH)/2
-
-		// 缩放图标并定位
-		op := &ebiten.DrawImageOptions{}
-		srcW := float64(icon.Bounds().Dx())
-		srcH := float64(icon.Bounds().Dy())
-		op.GeoM.Scale(float64(iconW)/srcW, float64(iconH)/srcH)
-		op.GeoM.Translate(float64(iconX), float64(iconY))
-		screen.DrawImage(icon, op)
-	} else {
-		// 无条件绘制底色时，用文字回退
-		textX := x + g.sc.PXAbsolute(5)
-		textY := y + h/2 + int(g.sc.FontSize()*0.33)
-		g.physText(screen, label, textX, textY, textColor)
-	}
-}
-
-// drawSuitStatusCell 花色状态格：优先绘制图标，回退到文字
-func (g *GUI) drawSuitStatusCell(screen *ebiten.Image, x, y, w, h int,
-	suitSymbol string, textColor, fill, border color.Color) {
-
-	resetFillRect(screen, x, y, w, h, fill)
-	resetStrokeRect(screen, x, y, w, h, 1, border)
-
-	// 尝试加载花色图标
-	icon := SuitIcon(suitSymbol)
-	if icon != nil {
-		// 图标居中绘制
-		iconSize := g.sc.PXAbsolute(22)
-		if iconSize > h-4 {
-			iconSize = h - 4
-		}
-		if iconSize > w-8 {
-			iconSize = w - 8
-		}
-		iconX := x + (w-iconSize)/2
-		iconY := y + (h-iconSize)/2
-
-		op := &ebiten.DrawImageOptions{}
-		srcW := float64(icon.Bounds().Dx())
-		srcH := float64(icon.Bounds().Dy())
-		op.GeoM.Scale(float64(iconSize)/srcW, float64(iconSize)/srcH)
-		op.GeoM.Translate(float64(iconX), float64(iconY))
-		screen.DrawImage(icon, op)
-	} else {
-		// 回退到文字
-		textX := x + g.sc.PXAbsolute(5)
-		textY := y + h/2 + int(g.sc.FontSize()*0.33)
-		g.physText(screen, suitSymbol, textX, textY, textColor)
-	}
 }

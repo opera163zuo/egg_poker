@@ -1,7 +1,7 @@
 package gui
 
 // ════════════════════════════════════════════════════════════════════════════
-// 方案二：统一坐标体系
+// 统一坐标体系
 //
 // 设计分辨率（reference）：640×480 设计像素
 // 物理渲染：按实际窗口 DPI / 缩放比将设计坐标映射到物理像素坐标，
@@ -52,9 +52,9 @@ const (
 	RefEastHandGap = 3
 
 	// 底牌
-	RefBottomX      = 230
-	RefBottomY      = 186
-	RefBottomGap    = 11
+	RefBottomX   = 230
+	RefBottomY   = 186
+	RefBottomGap = 11
 
 	// 操作按钮
 	RefActionBtnW = 96
