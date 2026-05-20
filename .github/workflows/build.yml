@@ -14,10 +14,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
@@ -46,7 +46,7 @@ jobs:
           Compress-Archive -LiteralPath "dist/upgrade_${env:VERSION}_win64.exe" -DestinationPath "dist/upgrade_${env:VERSION}_win64.zip" -Force
 
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: upgrade-${{ env.VERSION }}-win64
           path: |
@@ -60,7 +60,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install Ebitengine Linux dependencies
         run: |
@@ -73,10 +73,11 @@ jobs:
             libxinerama-dev \
             libxrandr-dev \
             libxxf86vm-dev \
-            pkg-config
+            pkg-config \
+            xvfb
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
@@ -94,7 +95,7 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Test
-        run: go test -timeout 60s ./...
+        run: xvfb-run -a go test -timeout 60s ./...
 
       - name: Build Linux binary
         run: |
@@ -104,7 +105,7 @@ jobs:
           tar -C dist -czf "dist/upgrade_${VERSION}_linux64.tar.gz" "upgrade_${VERSION}_linux64"
 
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: upgrade-${{ env.VERSION }}-linux64
           path: |
