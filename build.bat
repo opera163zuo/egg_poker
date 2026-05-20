@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 if "%~1"=="" (
-    for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd"') do set VERSION=v%%i.1
+    for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd"') do set VERSION=v%%i.1-beta
 ) else (
     set VERSION=%~1
 )

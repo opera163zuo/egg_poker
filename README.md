@@ -154,13 +154,13 @@ build.bat v2026.05.21.1
 
 ### 版本号规则
 
-发布版本使用 `vYYYY.MM.DD.N` 格式，例如 `v2026.05.21.1`。
+Beta 发布版本使用 `vYYYY.MM.DD.N-beta` 格式，例如 `v2026.05.21.1-beta`。
 其中 `N` 表示当天第几次正式发布；同一天再次发布时递增为 `.2`、`.3`。
 Windows 发布产物命名保持一致：
 
 ```text
-upgrade_v2026.05.21.1_win64.exe
-upgrade_v2026.05.21.1_win64.zip
+upgrade_v2026.05.21.1-beta_win64.exe
+upgrade_v2026.05.21.1-beta_win64.zip
 ```
 
 ### 运行
