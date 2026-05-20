@@ -1,0 +1,113 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+
+      - name: Set build version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME
+          } else {
+            $safeRef = $env:GITHUB_REF_NAME -replace '[^A-Za-z0-9._-]', '-'
+            $version = "$safeRef-$($env:GITHUB_SHA.Substring(0, 7))"
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Test
+        shell: pwsh
+        run: go test -timeout 60s ./...
+
+      - name: Build Windows exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          go build -ldflags="-s -w -X main.Version=${env:VERSION}" -o "dist/upgrade_${env:VERSION}_win64.exe" .
+          Compress-Archive -LiteralPath "dist/upgrade_${env:VERSION}_win64.exe" -DestinationPath "dist/upgrade_${env:VERSION}_win64.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-${{ env.VERSION }}-win64
+          path: |
+            dist/upgrade_${{ env.VERSION }}_win64.exe
+            dist/upgrade_${{ env.VERSION }}_win64.zip
+          if-no-files-found: error
+
+  linux:
+    name: Linux binary
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Ebitengine Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libgl1-mesa-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxinerama-dev \
+            libxrandr-dev \
+            libxxf86vm-dev \
+            pkg-config
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+
+      - name: Set build version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="$GITHUB_REF_NAME"
+          else
+            safe_ref="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/[^A-Za-z0-9._-]/-/g')"
+            version="${safe_ref}-${GITHUB_SHA::7}"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: go test -timeout 60s ./...
+
+      - name: Build Linux binary
+        run: |
+          mkdir -p dist
+          go build -ldflags="-s -w -X main.Version=${VERSION}" -o "dist/upgrade_${VERSION}_linux64" .
+          chmod +x "dist/upgrade_${VERSION}_linux64"
+          tar -C dist -czf "dist/upgrade_${VERSION}_linux64.tar.gz" "upgrade_${VERSION}_linux64"
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-${{ env.VERSION }}-linux64
+          path: |
+            dist/upgrade_${{ env.VERSION }}_linux64
+            dist/upgrade_${{ env.VERSION }}_linux64.tar.gz
+          if-no-files-found: error
