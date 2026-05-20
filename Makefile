@@ -1,4 +1,4 @@
-.PHONY: build build-win package-win run run-gui test stress clean release
+.PHONY: build build-win package-win run run-gui test stress ai-eval clean release
 
 BINARY=upgrade
 VERSION=$(shell git describe --tags --always --dirty 2>/dev/null || date +%Y%m%d)
@@ -27,6 +27,9 @@ test:
 
 stress:
 	go test -v -run TestAIPlayNoCrash -count=50 -timeout 120s ./...
+
+ai-eval:
+	go test -v -run TestAIEvaluationBaseline ./...
 
 clean:
 	rm -f $(BINARY)

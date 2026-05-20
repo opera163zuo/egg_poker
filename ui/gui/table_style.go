@@ -12,25 +12,26 @@ import (
 )
 
 var (
-	roomBaseColor        = color.RGBA{0x09, 0x1c, 0x1b, 0xff}
-	roomGlowColor        = color.RGBA{0x11, 0x36, 0x30, 0x88}
-	tableShadowColor     = color.RGBA{0x04, 0x08, 0x08, 0x90}
-	tableRailDarkColor   = color.RGBA{0x3b, 0x25, 0x14, 0xff}
-	tableRailLightColor  = color.RGBA{0x76, 0x4d, 0x23, 0xff}
-	tableFeltOuterColor  = color.RGBA{0x0e, 0x5c, 0x45, 0xff}
-	tableFeltInnerColor  = color.RGBA{0x0a, 0x49, 0x3d, 0xff}
-	tableFeltLineColor   = color.RGBA{0xc0, 0xe0, 0xc8, 0x40}
-	tableCenterGlowColor = color.RGBA{0xbd, 0xe6, 0xd0, 0x20}
-	panelBorderColor     = color.RGBA{0xd6, 0xb9, 0x72, 0xff}
+	roomBaseColor        = color.RGBA{0x1d, 0x0f, 0x08, 0xff}
+	roomGlowColor        = color.RGBA{0x6a, 0x35, 0x13, 0x88}
+	tableShadowColor     = color.RGBA{0x06, 0x03, 0x02, 0xa8}
+	tableRailDarkColor   = color.RGBA{0x34, 0x16, 0x08, 0xff}
+	tableRailLightColor  = color.RGBA{0x9b, 0x58, 0x24, 0xff}
+	tableRailEdgeColor   = color.RGBA{0xf2, 0xb6, 0x5e, 0xff}
+	tableFeltOuterColor  = color.RGBA{0x0a, 0x50, 0x35, 0xff}
+	tableFeltInnerColor  = color.RGBA{0x08, 0x66, 0x3e, 0xff}
+	tableFeltLineColor   = color.RGBA{0xd8, 0xf4, 0xcd, 0x42}
+	tableCenterGlowColor = color.RGBA{0xd4, 0xff, 0xc6, 0x24}
+	panelBorderColor     = color.RGBA{0xe2, 0xc1, 0x72, 0xff}
 	panelFillColor       = color.RGBA{0x10, 0x1f, 0x25, 0xdc}
 	panelMutedColor      = color.RGBA{0x12, 0x2f, 0x30, 0xd8}
 	panelTextMutedColor  = color.RGBA{0xc0, 0xcc, 0xca, 0xff}
-	seatFillColor        = color.RGBA{0x0b, 0x18, 0x20, 0xe0}
-	seatBadgeColor       = color.RGBA{0x17, 0x31, 0x38, 0xf0}
-	seatHumanColor       = color.RGBA{0xf0, 0xd8, 0x97, 0xff}
-	seatDealerColor      = color.RGBA{0xd6, 0xa3, 0x37, 0xff}
-	seatBidderColor      = color.RGBA{0x5d, 0xb8, 0xff, 0xff}
-	seatThinkingColor    = color.RGBA{0x7d, 0xd3, 0x8e, 0xff}
+	seatFillColor        = color.RGBA{0x12, 0x1d, 0x23, 0xf0}
+	seatBadgeColor       = color.RGBA{0x28, 0x3b, 0x40, 0xf4}
+	seatHumanColor       = color.RGBA{0xff, 0xd9, 0x73, 0xff}
+	seatDealerColor      = color.RGBA{0xff, 0xb7, 0x2a, 0xff}
+	seatBidderColor      = color.RGBA{0x64, 0xd2, 0xff, 0xff}
+	seatThinkingColor    = color.RGBA{0x85, 0xf0, 0x9a, 0xff}
 	statusRibbonFill     = color.RGBA{0x08, 0x12, 0x19, 0xd4}
 	statusRibbonBorder   = color.RGBA{0x9a, 0xb4, 0xb2, 0x80}
 )
@@ -153,7 +154,6 @@ func drawRoundedPanel(screen *ebiten.Image, rect Rect, radius, border int, fill,
 func (g *GUI) drawScene(screen *ebiten.Image, view baseui.TableView, selected map[int]bool) {
 	g.drawRoomBackdrop(screen)
 	g.drawTableSurface(screen)
-	g.drawProgressBanner(screen, view)
 	g.drawTableHUD(screen, view)
 	if view.Phase != baseui.PhaseWelcome {
 		g.drawStatusRibbon(screen, view, selected)
@@ -169,33 +169,60 @@ func (g *GUI) drawRoomBackdrop(screen *ebiten.Image) {
 	}
 	resetFillRect(screen, gameArea.X, gameArea.Y, gameArea.W, gameArea.H, roomBaseColor)
 
-	glowRadius := g.sc.PXAbsolute(180)
+	grainA := color.RGBA{0x34, 0x1a, 0x0b, 0x55}
+	grainB := color.RGBA{0x0f, 0x07, 0x04, 0x42}
+	for i := 0; i < 18; i++ {
+		y := gameArea.Y + g.sc.PXAbsolute(18+i*25)
+		clr := grainA
+		if i%2 == 1 {
+			clr = grainB
+		}
+		vector.StrokeLine(screen,
+			float32(gameArea.X+g.sc.PXAbsolute(10)),
+			float32(y),
+			float32(gameArea.X+gameArea.W-g.sc.PXAbsolute(10)),
+			float32(y+g.sc.PXAbsolute((i%3)-1)),
+			float32(maxInt(1, g.sc.PXAbsolute(1))),
+			clr, false)
+	}
+
+	glowRadius := g.sc.PXAbsolute(190)
 	vector.DrawFilledCircle(screen,
-		float32(gameArea.X+g.sc.PXAbsolute(92)),
-		float32(gameArea.Y+g.sc.PXAbsolute(76)),
+		float32(gameArea.X+g.sc.PXAbsolute(90)),
+		float32(gameArea.Y+g.sc.PXAbsolute(72)),
 		float32(glowRadius),
 		roomGlowColor, false)
 	vector.DrawFilledCircle(screen,
-		float32(gameArea.X+gameArea.W-g.sc.PXAbsolute(84)),
+		float32(gameArea.X+gameArea.W-g.sc.PXAbsolute(86)),
 		float32(gameArea.Y+g.sc.PXAbsolute(92)),
 		float32(glowRadius),
 		tintWithAlpha(roomGlowColor, 0x5a), false)
 	vector.DrawFilledCircle(screen,
 		float32(gameArea.X+gameArea.W/2),
-		float32(gameArea.Y+gameArea.H-g.sc.PXAbsolute(32)),
-		float32(g.sc.PXAbsolute(220)),
-		tintWithAlpha(roomGlowColor, 0x44), false)
+		float32(gameArea.Y+gameArea.H-g.sc.PXAbsolute(34)),
+		float32(g.sc.PXAbsolute(230)),
+		tintWithAlpha(roomGlowColor, 0x3f), false)
 }
 
 func (g *GUI) drawTableSurface(screen *ebiten.Image) {
 	outer := g.tableOuterBounds()
 	shadow := outer
-	shadow.Y += g.sc.PXAbsolute(10)
+	shadow.Y += g.sc.PXAbsolute(12)
+	shadow.X += g.sc.PXAbsolute(2)
 	fillCapsule(screen, shadow, tableShadowColor)
 
 	fillCapsule(screen, outer, tableRailDarkColor)
 
-	railInset := g.sc.PXAbsolute(8)
+	edgeInset := g.sc.PXAbsolute(3)
+	edge := Rect{
+		X: outer.X + edgeInset,
+		Y: outer.Y + edgeInset,
+		W: outer.W - edgeInset*2,
+		H: outer.H - edgeInset*2,
+	}
+	fillCapsule(screen, edge, tableRailEdgeColor)
+
+	railInset := g.sc.PXAbsolute(9)
 	rail := Rect{
 		X: outer.X + railInset,
 		Y: outer.Y + railInset,
@@ -203,6 +230,15 @@ func (g *GUI) drawTableSurface(screen *ebiten.Image) {
 		H: outer.H - railInset*2,
 	}
 	fillCapsule(screen, rail, tableRailLightColor)
+
+	for i := 0; i < 10; i++ {
+		x := outer.X + g.sc.PXAbsolute(34+i*54)
+		vector.StrokeLine(screen,
+			float32(x), float32(outer.Y+g.sc.PXAbsolute(10)),
+			float32(x+g.sc.PXAbsolute(20)), float32(outer.Y+outer.H-g.sc.PXAbsolute(12)),
+			float32(maxInt(1, g.sc.PXAbsolute(1))),
+			tintWithAlpha(color.RGBA{0x4a, 0x20, 0x0c, 0xff}, 0x55), false)
+	}
 
 	inner := g.tableInnerBounds()
 	fillCapsule(screen, inner, tableFeltOuterColor)
@@ -216,27 +252,17 @@ func (g *GUI) drawTableSurface(screen *ebiten.Image) {
 	}
 	fillCapsule(screen, core, tableFeltInnerColor)
 
-	lineInsetX := g.sc.PXAbsolute(50)
-	lineY := core.Y + core.H/2
-	vector.StrokeLine(screen,
-		float32(core.X+lineInsetX),
-		float32(lineY),
-		float32(core.X+core.W-lineInsetX),
-		float32(lineY),
-		float32(maxInt(1, g.sc.PXAbsolute(1))),
-		tableFeltLineColor, false)
+	for i := 0; i < 7; i++ {
+		y := core.Y + g.sc.PXAbsolute(28+i*34)
+		vector.StrokeLine(screen,
+			float32(core.X+g.sc.PXAbsolute(42)),
+			float32(y),
+			float32(core.X+core.W-g.sc.PXAbsolute(42)),
+			float32(y+g.sc.PXAbsolute((i%3)-1)),
+			float32(maxInt(1, g.sc.PXAbsolute(1))),
+			tintWithAlpha(color.RGBA{0x04, 0x37, 0x24, 0xff}, 0x40), false)
+	}
 
-	vector.StrokeCircle(screen,
-		float32(core.X+core.W/2),
-		float32(core.Y+core.H/2),
-		float32(g.sc.PXAbsolute(72)),
-		float32(maxInt(1, g.sc.PXAbsolute(2))),
-		tableFeltLineColor, false)
-	vector.DrawFilledCircle(screen,
-		float32(core.X+core.W/2),
-		float32(core.Y+core.H/2),
-		float32(g.sc.PXAbsolute(76)),
-		tableCenterGlowColor, false)
 }
 
 func (g *GUI) drawTableHUD(screen *ebiten.Image, view baseui.TableView) {

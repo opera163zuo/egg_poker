@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"image/color"
 	"time"
 
@@ -46,7 +47,10 @@ func (g *GUI) Init() error {
 	// 通知 Ebitengine 我们需要高 DPI 渲染
 	ebiten.SetWindowTitle("upgrade_poker - Ebitengine GUI")
 	if err := EnsureImagesLoaded(); err != nil {
-		// 牌图加载失败不阻断，会降级到矢量绘制
+		return fmt.Errorf("加载牌面资源失败: %w", err)
+	}
+	if err := EnsureFontLoaded(); err != nil {
+		return fmt.Errorf("加载中文字体失败: %w", err)
 	}
 	if err := EnsureSuitIconsLoaded(); err != nil {
 		// 花色图标加载失败不阻断，会回退到文字渲染

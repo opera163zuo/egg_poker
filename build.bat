@@ -1,6 +1,10 @@
 @echo off
 chcp 65001 >nul
-set VERSION=%date:~0,4%%date:~5,2%%date:~8,2%
+if "%~1"=="" (
+    for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy.MM.dd"') do set VERSION=v%%i.1
+) else (
+    set VERSION=%~1
+)
 echo ========================================
 echo  upgrade_poker - 构建工具
 echo  版本: %VERSION%

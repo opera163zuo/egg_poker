@@ -6,11 +6,13 @@ import (
 	"image"
 	_ "image/png"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sync"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	embeddedassets "github.com/smallnest/upgrade_poker/assets"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/font/opentype"
@@ -27,13 +29,13 @@ import (
 // ----- 牌面缓存 -----------------------------------------------------------
 
 var (
-	cardImages        [57]*ebiten.Image // 原始高清牌图（500×726）
-	cardImagesLoaded  bool
+	cardImages       [57]*ebiten.Image // 原始高清牌图（500×726）
+	cardImagesLoaded bool
 
 	// 物理尺寸缓存：key = (physW << 16) | physH
-	cardPhysCache     map[uint32]*[57]*ebiten.Image
-	cardPhysCacheMu   sync.Mutex
-	cardPhysCacheKey  uint32
+	cardPhysCache    map[uint32]*[57]*ebiten.Image
+	cardPhysCacheMu  sync.Mutex
+	cardPhysCacheKey uint32
 )
 
 func physCacheKey(w, h int) uint32 {
@@ -45,41 +47,28 @@ func EnsureImagesLoaded() error {
 	if cardImagesLoaded {
 		return nil
 	}
-	dir := assetDir()
 
-	// 先尝试高清牌图（500×726）
-	hiresDir := filepath.Join(dir, "cards", "hires")
-	if info, err := os.Stat(hiresDir); err == nil && info.IsDir() {
-		for i := 0; i < 54; i++ {
-			filename := cardNumberToHiresName(i)
-			path := filepath.Join(hiresDir, filename)
-			img, err := loadImage(path)
-			if err != nil {
-				path = filepath.Join(dir, "cards", "faces", fmt.Sprintf("%d.png", i))
-				img, err = loadImage(path)
-				if err != nil {
-					return fmt.Errorf("load card %d: %w", i, err)
-				}
-			}
-			cardImages[i] = img
-		}
-	} else {
-		for i := 0; i < 54; i++ {
-			path := filepath.Join(dir, "cards", "faces", fmt.Sprintf("%d.png", i))
-			img, err := loadImage(path)
+	// 先尝试高清牌图（500×726）；单张缺失时回退到 numbered face。
+	for i := 0; i < 54; i++ {
+		rel := path.Join("cards", "hires", cardNumberToHiresName(i))
+		img, err := loadImageAsset(rel)
+		if err != nil {
+			rel = path.Join("cards", "faces", fmt.Sprintf("%d.png", i))
+			img, err = loadImageAsset(rel)
 			if err != nil {
 				return fmt.Errorf("load card %d: %w", i, err)
 			}
-			cardImages[i] = img
 		}
+		cardImages[i] = img
 	}
+
 	// 牌背
 	backNames := []string{"back.png", "back2.png", "back3.png"}
 	for i, name := range backNames {
-		path := filepath.Join(dir, "cards", "backs", name)
-		img, err := loadImage(path)
+		rel := path.Join("cards", "backs", name)
+		img, err := loadImageAsset(rel)
 		if err != nil {
-			return err
+			return fmt.Errorf("load card back %s: %w", name, err)
 		}
 		cardImages[54+i] = img
 	}
@@ -189,17 +178,28 @@ var (
 	uiFontMu     sync.Mutex
 )
 
-func loadFont(path string) font.Face {
-	data, err := os.ReadFile(path)
-	if err != nil {
+const (
+	bundledFontTTC = "fonts/wqy-microhei.ttc"
+	bundledFontTTF = "fonts/wqy-microhei.ttf"
+)
+
+func EnsureFontLoaded() error {
+	if f := loadFontAssetAtSize(bundledFontTTF, float64(RefFontSize), 72); f != nil {
 		return nil
 	}
+	if f := loadFontAssetAtSize(bundledFontTTC, float64(RefFontSize), 72); f != nil {
+		return nil
+	}
+	return fmt.Errorf("load bundled Chinese font")
+}
+
+func loadFontData(data []byte, size, dpi float64) font.Face {
 	// 先尝试作为 TTF/OTF 解析
 	tt, err := opentype.Parse(data)
 	if err == nil {
 		f, _ := opentype.NewFace(tt, &opentype.FaceOptions{
-			Size:    float64(RefFontSize),
-			DPI:     72,
+			Size:    size,
+			DPI:     dpi,
 			Hinting: font.HintingFull,
 		})
 		if f != nil {
@@ -213,8 +213,8 @@ func loadFont(path string) font.Face {
 			tt, err := col.Font(i)
 			if err == nil {
 				f, _ := opentype.NewFace(tt, &opentype.FaceOptions{
-					Size:    float64(RefFontSize),
-					DPI:     72,
+					Size:    size,
+					DPI:     dpi,
 					Hinting: font.HintingFull,
 				})
 				if f != nil {
@@ -226,6 +226,26 @@ func loadFont(path string) font.Face {
 	return nil
 }
 
+func loadFontAssetAtSize(rel string, size, dpi float64) font.Face {
+	data, err := readAsset(rel)
+	if err != nil {
+		return nil
+	}
+	return loadFontData(data, size, dpi)
+}
+
+func loadFontFileAtSize(path string, size, dpi float64) font.Face {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return loadFontData(data, size, dpi)
+}
+
+func loadFont(path string) font.Face {
+	return loadFontFileAtSize(path, float64(RefFontSize), 72)
+}
+
 // uiFontFace 返回字体面。
 // 方案二：按物理 DPI/字号创建，确保中文有足够像素清晰渲染。
 //
@@ -233,10 +253,12 @@ func loadFont(path string) font.Face {
 // 实际文本绘制由 drawText 内部创建匹配当前 ScaleCtx 的临时字体。
 func uiFontFace() font.Face {
 	uiFontOnce.Do(func() {
-		// 优先加载项目自带字体
-		dir := assetDir()
-		fontPath := filepath.Join(dir, "fonts", "wqy-microhei.ttf")
-		if f := loadFont(fontPath); f != nil {
+		// 优先加载内嵌中文字体，保证复制单个 exe 到其他电脑也能显示中文。
+		if f := loadFontAssetAtSize(bundledFontTTF, float64(RefFontSize), 72); f != nil {
+			uiFont = f
+			return
+		}
+		if f := loadFontAssetAtSize(bundledFontTTC, float64(RefFontSize), 72); f != nil {
 			uiFont = f
 			return
 		}
@@ -280,9 +302,10 @@ func NewFontFaceForScale(sc ScaleCtx) font.Face {
 		return uiFont // 重用
 	}
 
-	dir := assetDir()
-	fontPath := filepath.Join(dir, "fonts", "wqy-microhei.ttf")
-	f := loadFontAtSize(fontPath, fsize, fdpi)
+	f := loadFontAssetAtSize(bundledFontTTF, fsize, fdpi)
+	if f == nil {
+		f = loadFontAssetAtSize(bundledFontTTC, fsize, fdpi)
+	}
 	if f != nil {
 		currFontSize = fsize
 		currFontDPI = fdpi
@@ -372,8 +395,16 @@ func assetDir() string {
 	return "assets"
 }
 
-func loadImage(path string) (*ebiten.Image, error) {
-	data, err := os.ReadFile(path)
+func readAsset(rel string) ([]byte, error) {
+	rel = filepath.ToSlash(rel)
+	if data, err := embeddedassets.FS.ReadFile(rel); err == nil {
+		return data, nil
+	}
+	return os.ReadFile(filepath.Join(assetDir(), filepath.FromSlash(rel)))
+}
+
+func loadImageAsset(rel string) (*ebiten.Image, error) {
+	data, err := readAsset(rel)
 	if err != nil {
 		return nil, err
 	}
@@ -449,31 +480,29 @@ func FreeImages() {
 // ----- 花色图标缓存 ---------------------------------------------------------
 
 var (
-	suitIcons        map[string]*ebiten.Image
-	suitIconsLoaded  bool
+	suitIcons       map[string]*ebiten.Image
+	suitIconsLoaded bool
 )
 
-// EnsureSuitIconsLoaded 加载花色图标（从 assets/icons/ 目录）
+// EnsureSuitIconsLoaded 加载花色图标
 func EnsureSuitIconsLoaded() error {
 	if suitIconsLoaded {
 		return nil
 	}
-	dir := assetDir()
-	iconDir := filepath.Join(dir, "icons")
 	suitIcons = make(map[string]*ebiten.Image)
 
 	// 花色图标文件名映射
 	iconFiles := map[string]string{
-		"♠": "spade.png",
-		"♥": "heart.png",
-		"♦": "diamond.png",
-		"♣": "club.png",
-		"无主":  "joker_small.png",
-		"🃏": "joker_big.png",
+		"♠":  "spade.png",
+		"♥":  "heart.png",
+		"♦":  "diamond.png",
+		"♣":  "club.png",
+		"无主": "joker_small.png",
+		"🃏":  "joker_big.png",
 	}
 	for suitName, fileName := range iconFiles {
-		path := filepath.Join(iconDir, fileName)
-		img, err := loadImage(path)
+		rel := path.Join("icons", fileName)
+		img, err := loadImageAsset(rel)
 		if err != nil {
 			continue // 图标缺失时静默跳过
 		}

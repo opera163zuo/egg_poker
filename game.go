@@ -1064,7 +1064,7 @@ func (g *Game) Run() {
 	for {
 		g.resetForNewMatch()
 		g.setPhase(baseui.PhaseWelcome)
-		g.showMessage("升级（拖拉机）纸牌游戏\n两副牌 · 从2开始打 · 4人对战",
+		g.showMessage("升级（拖拉机）纸牌游戏\n四副牌 · 从2开始打 · 4人对战",
 			[]baseui.ButtonSpec{{ID: string(baseui.ActionStart), Label: "[Enter:开始游戏]", Enabled: true}})
 		started := false
 		for {

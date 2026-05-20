@@ -1,6 +1,6 @@
 module github.com/smallnest/upgrade_poker
 
-go 1.25.4
+go 1.26
 
 require (
 	github.com/hajimehoshi/ebiten/v2 v2.9.9
