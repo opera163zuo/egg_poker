@@ -273,7 +273,7 @@ func (g *GUI) drawTableHUD(screen *ebiten.Image, view baseui.TableView) {
 	gapY := g.sc.PXAbsolute(5)
 	totalW := cellW*2 + gapX
 	startX := table.X + table.W - g.sc.PXAbsolute(6) - totalW
-	startY := table.Y + g.sc.PXAbsolute(4)
+	startY := g.sc.PX(12)
 
 	chips := []struct {
 		text   string

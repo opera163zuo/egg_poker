@@ -1079,7 +1079,8 @@ func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
 
 	symSize := g.sc.PXAbsolute(24)
 	symGap := g.sc.PXAbsolute(8)
-	startX := panelX + g.sc.PXAbsolute(RefBidTitleX)
+	suitRowW := symSize*len(order) + symGap*(len(order)-1)
+	startX := panelX + panelW - suitRowW
 	y := panelY + g.sc.PXAbsolute(32)
 
 	for i, suit := range order {
@@ -1095,7 +1096,7 @@ func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
 	detail := selectedBidDetail(view, selectedKey)
 	g.physText(screen, detail, titleX, panelY+g.sc.PXAbsolute(84), color.White)
 
-	btnW := g.sc.PXAbsolute(68)
+	btnW := g.sc.PXAbsolute(56)
 	btnH := g.sc.PXAbsolute(24)
 	btnGap := g.sc.PXAbsolute(8)
 	btnY := panelY + g.sc.PXAbsolute(98)
@@ -1129,8 +1130,10 @@ func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
 			secondary: true,
 		},
 	)
-	totalW := len(buttons)*btnW + maxInt(0, len(buttons)-1)*btnGap
-	btnX := panelX + (panelW-totalW)/2
+	if len(buttons) > 0 {
+		btnW = (suitRowW - btnGap*maxInt(0, len(buttons)-1)) / len(buttons)
+	}
+	btnX := startX
 	for i, btn := range buttons {
 		x := btnX + i*(btnW+btnGap)
 		g.drawActionButtonPhys(screen, x, btnY, btnW, btnH,
@@ -1140,7 +1143,7 @@ func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
 
 func (g *GUI) bidPanelRect() Rect {
 	inner := g.tableInnerBounds()
-	panelW := maxInt(g.sc.PXAbsolute(RefBidPanelW), g.sc.PXAbsolute(252))
+	panelW := g.sc.PXAbsolute(168)
 	panelH := g.sc.PXAbsolute(130)
 	panelX := inner.X + inner.W - panelW - g.sc.PXAbsolute(34)
 	panelY := g.southControlsY() - panelH
