@@ -3,7 +3,7 @@ package main
 // Game rules: trump determination, card comparison, tractor detection, play validation
 
 // IsTrump checks if a card is a trump card.
-// Trump cards: jokers, level-rank cards, and cards of trump suit.
+// Trump cards: jokers, level-rank cards, all 2s, and cards of trump suit.
 func IsTrump(card Card, trumpSuit Suit, level Rank) bool {
 	// Jokers are always trump
 	if card.IsJoker() {
@@ -11,6 +11,10 @@ func IsTrump(card Card, trumpSuit Suit, level Rank) bool {
 	}
 	// Level rank cards are always trump (e.g., all 10s when playing level 10)
 	if card.Rank == level {
+		return true
+	}
+	// 2 is always a common trump unless it is already the current level rank.
+	if card.Rank == Rank2 {
 		return true
 	}
 	// Cards of the trump suit are trump
@@ -21,7 +25,8 @@ func IsTrump(card Card, trumpSuit Suit, level Rank) bool {
 }
 
 // TrumpOrder returns the sort order of a trump card (higher = stronger)
-// Order: BigJoker(100) > SmallJoker(90) > MainLevel(80) > OffLevel(70+) > TrumpA(14) > ... > Trump2(2)
+// Order:
+// BigJoker > SmallJoker > MainLevel > OffLevel > Main2 > Off2 > TrumpA > ... > Trump3.
 func TrumpOrder(card Card, trumpSuit Suit, level Rank) int {
 	if !IsTrump(card, trumpSuit, level) {
 		return 0
@@ -40,8 +45,15 @@ func TrumpOrder(card Card, trumpSuit Suit, level Rank) int {
 		if card.Suit == trumpSuit {
 			return 80 // Main level rank
 		}
-		// Off-suit level rank: ordered by suit
-		return 70 + int(card.Suit)
+		return 70 // Off-suit level rank
+	}
+
+	// Permanent 2 trump (unless 2 is already the current level rank above)
+	if card.Rank == Rank2 {
+		if card.Suit == trumpSuit {
+			return 60 // Main 2
+		}
+		return 50 // Off-suit 2
 	}
 
 	// Trump suit cards (not level rank)
@@ -163,31 +175,45 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 		return nil
 	}
 
-	// Count cards by (rank, actual suit)
-	type rsKey struct {
-		rank Rank
-		suit Suit
-	}
-	rsCount := make(map[rsKey]int)
+	// Tractors and repeated groups must stay within the same actual suit,
+	// even inside the trump bucket.
+	actualSuitGroups := make(map[Suit][]Card)
 	for _, c := range cards {
-		k := rsKey{c.Rank, c.Suit}
-		rsCount[k]++
+		actualSuitGroups[c.Suit] = append(actualSuitGroups[c.Suit], c)
+	}
+
+	var result []CardGroup
+	for _, sameSuitCards := range actualSuitGroups {
+		result = append(result, analyzeActualSuit(sameSuitCards, trumpSuit, level)...)
+	}
+	return result
+}
+
+// analyzeActualSuit analyzes cards that already share the same actual suit.
+func analyzeActualSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
+	if len(cards) == 0 {
+		return nil
+	}
+
+	// Count cards by rank within this actual suit.
+	rankCount := make(map[Rank]int)
+	for _, c := range cards {
+		rankCount[c.Rank]++
 	}
 
 	// Build slot info for each (rank,suit) with counts
 	type slot struct {
 		rank Rank
-		suit Suit
-		cnt  int // total cards in this {rank,suit}
+		cnt  int // total cards of this rank in the actual suit
 	}
 	var slots []slot
-	for k, cnt := range rsCount {
+	for rank, cnt := range rankCount {
 		if cnt >= 1 {
-			slots = append(slots, slot{k.rank, k.suit, cnt})
+			slots = append(slots, slot{rank: rank, cnt: cnt})
 		}
 	}
 
-	// Helper to get unit counts per {rank, suit}
+	// Helper to get unit counts per rank in this actual suit.
 	type baseGroupType int
 	const (
 		unitSingle baseGroupType = iota
@@ -195,9 +221,9 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 		unitTriple
 		unitQuad
 	)
-	getUnitCount := func(unit baseGroupType, rank Rank, suit Suit) int {
+	getUnitCount := func(unit baseGroupType, rank Rank) int {
 		for _, s := range slots {
-			if s.rank == rank && s.suit == suit {
+			if s.rank == rank {
 				switch unit {
 				case unitQuad:
 					return s.cnt / 4
@@ -270,11 +296,8 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 			var tc []Card
 			for _, r := range tRanks {
 				// Consume 4 cards per quad
-				for _, s := range slots {
-					if s.rank == r && getUnitCount(unitQuad, r, s.suit) >= 1 {
-						tc = append(tc, consumeRankCards(r, 4)...)
-						break
-					}
+				if getUnitCount(unitQuad, r) >= 1 {
+					tc = append(tc, consumeRankCards(r, 4)...)
 				}
 			}
 			if len(tc) >= 8 {
@@ -292,11 +315,8 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 			var tc []Card
 			for _, r := range tRanks {
 				// Consume 3 cards per triple
-				for _, s := range slots {
-					if s.rank == r && getUnitCount(unitTriple, r, s.suit) >= 1 {
-						tc = append(tc, consumeRankCards(r, 3)...)
-						break
-					}
+				if getUnitCount(unitTriple, r) >= 1 {
+					tc = append(tc, consumeRankCards(r, 3)...)
 				}
 			}
 			if len(tc) >= 6 {
@@ -314,11 +334,8 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 			var tc []Card
 			for _, r := range tRanks {
 				// Consume 2 cards per pair
-				for _, s := range slots {
-					if s.rank == r && getUnitCount(unitPair, r, s.suit) >= 1 {
-						tc = append(tc, consumeRankCards(r, 2)...)
-						break
-					}
+				if getUnitCount(unitPair, r) >= 1 {
+					tc = append(tc, consumeRankCards(r, 2)...)
 				}
 			}
 			if len(tc) >= 4 {
@@ -329,12 +346,12 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 
 	// Add remaining quad groups (not consumed by tractors)
 	for _, s := range slots {
-		numQuads := getUnitCount(unitQuad, s.rank, s.suit)
+		numQuads := getUnitCount(unitQuad, s.rank)
 		for i := 0; i < numQuads; i++ {
 			// Check how many unconsumed cards exist first
 			unconsumed := 0
 			for _, c := range cards {
-				if c.Rank == s.rank && !consumedCards[c] && c.Suit == s.suit {
+				if c.Rank == s.rank && !consumedCards[c] {
 					unconsumed++
 				}
 			}
@@ -349,11 +366,11 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 
 	// Add remaining triple groups (not consumed by tractors)
 	for _, s := range slots {
-		numTriples := getUnitCount(unitTriple, s.rank, s.suit)
+		numTriples := getUnitCount(unitTriple, s.rank)
 		for i := 0; i < numTriples; i++ {
 			unconsumed := 0
 			for _, c := range cards {
-				if c.Rank == s.rank && !consumedCards[c] && c.Suit == s.suit {
+				if c.Rank == s.rank && !consumedCards[c] {
 					unconsumed++
 				}
 			}
@@ -368,11 +385,11 @@ func analyzeSameSuit(cards []Card, trumpSuit Suit, level Rank) []CardGroup {
 
 	// Add remaining pairs (not consumed by tractors/triples/quads)
 	for _, s := range slots {
-		numPairs := getUnitCount(unitPair, s.rank, s.suit)
+		numPairs := getUnitCount(unitPair, s.rank)
 		for i := 0; i < numPairs; i++ {
 			unconsumed := 0
 			for _, c := range cards {
-				if c.Rank == s.rank && !consumedCards[c] && c.Suit == s.suit {
+				if c.Rank == s.rank && !consumedCards[c] {
 					unconsumed++
 				}
 			}
@@ -425,40 +442,75 @@ func findTractors(pairRanks []Rank, trumpSuit Suit, level Rank) [][]Rank {
 }
 
 // areConsecutiveRanks checks if two ranks are consecutive for tractor detection.
-// The level rank is skipped in the sequence because level-rank cards don't participate
-// as normal suit cards. E.g. when level=5, ranks 4 and 6 ARE consecutive
-// (5 is the level and not available as a normal suit rank).
+// Tractor order does not "skip across" the current level rank: when the level
+// is removed from the ordinary sequence, the gap remains. For example, when
+// level=10, J and 9 are not consecutive. Level-rank cards themselves are also
+// isolated from tractors, while big/small jokers can still form a joker tractor.
 func areConsecutiveRanks(a, b Rank, trumpSuit Suit, level Rank) bool {
-	if a > b {
-		a, b = b, a
-	}
 	if a == b {
 		return false
 	}
-	// Neither rank can be the level rank itself
-	if a == level || b == level {
+	ao := tractorSequenceOrder(a, level)
+	bo := tractorSequenceOrder(b, level)
+	if ao < 0 || bo < 0 {
 		return false
 	}
-	// Advance one step, skipping the level rank if it's in between
-	next := a + 1
-	if next == level {
-		next = level + 1
+	if ao > bo {
+		ao, bo = bo, ao
 	}
-	return next == b
+	return bo-ao == 1
 }
 
-// trumpRankOrder gives a linear order for trump rank adjacency
-func trumpRankOrder(r Rank, trumpSuit Suit, level Rank) int {
+// tractorSequenceOrder returns a stable order used for tractor detection.
+// Jokers live in their own prefix, the current level rank is isolated, and
+// ordinary ranks preserve their natural gaps so tractors cannot jump over the
+// removed level card.
+func tractorSequenceOrder(r Rank, level Rank) int {
+	switch r {
+	case RankBigJoker:
+		return 0
+	case RankSmallJoker:
+		return 1
+	}
 	if r == level {
-		return 20 // Level rank (highest in trump after jokers)
+		return -1
 	}
-	return int(r)
+	switch r {
+	case RankA:
+		return 10
+	case RankK:
+		return 11
+	case RankQ:
+		return 12
+	case RankJ:
+		return 13
+	case Rank10:
+		return 14
+	case Rank9:
+		return 15
+	case Rank8:
+		return 16
+	case Rank7:
+		return 17
+	case Rank6:
+		return 18
+	case Rank5:
+		return 19
+	case Rank4:
+		return 20
+	case Rank3:
+		return 21
+	case Rank2:
+		return 22
+	default:
+		return 100
+	}
 }
 
-// sortRanks sorts ranks by their trump order (descending)
+// sortRanks sorts ranks by tractor sequence order.
 func sortRanks(ranks []Rank, trumpSuit Suit, level Rank) {
 	sortSlice(ranks, func(a, b Rank) bool {
-		return trumpRankOrder(a, trumpSuit, level) > trumpRankOrder(b, trumpSuit, level)
+		return tractorSequenceOrder(a, level) < tractorSequenceOrder(b, level)
 	})
 }
 
@@ -549,20 +601,22 @@ func validateFollowing(played []Card, lead []Card, hand []Card, trumpSuit Suit, 
 	}
 
 	// Count lead-suit cards in hand
-	leadSuitInHand := 0
+	leadSuitCards := make([]Card, 0)
 	for _, c := range hand {
 		if EffectiveSuit(c, trumpSuit, level) == leadSuit {
-			leadSuitInHand++
+			leadSuitCards = append(leadSuitCards, c)
 		}
 	}
+	leadSuitInHand := len(leadSuitCards)
 
 	// Count lead-suit cards in the played set
-	leadSuitPlayed := 0
+	playedLeadSuitCards := make([]Card, 0)
 	for _, c := range played {
 		if EffectiveSuit(c, trumpSuit, level) == leadSuit {
-			leadSuitPlayed++
+			playedLeadSuitCards = append(playedLeadSuitCards, c)
 		}
 	}
+	leadSuitPlayed := len(playedLeadSuitCards)
 
 	// Must use all lead-suit cards from hand if we have fewer than needed
 	if leadSuitInHand > 0 {
@@ -572,63 +626,17 @@ func validateFollowing(played []Card, lead []Card, hand []Card, trumpSuit Suit, 
 	}
 
 	leadGroups := AnalyzePlay(lead, trumpSuit, level)
-	playedGroups := AnalyzePlay(played, trumpSuit, level)
-
-	if len(leadGroups) == 1 && len(playedGroups) == 1 {
-		leadGroup := leadGroups[0]
-		playedGroup := playedGroups[0]
-		if leadGroup.IsSingle && playedGroup.IsSingle {
-			return true
-		}
-		if leadGroup.IsPair && playedGroup.IsPair {
-			return true
-		}
-		if leadGroup.IsTractor && playedGroup.IsTractor && len(leadGroup.Cards) == len(playedGroup.Cards) {
-			return true
-		}
-	}
-
-	// Count tractors and pair units in lead
-	leadTractorCount := 0
-	leadPairCount := 0
-	for _, g := range leadGroups {
-		if g.IsTractor {
-			leadTractorCount++
-		}
-		leadPairCount += pairUnitsInGroup(g)
-	}
-
-	playedTractorCount := 0
-	playedPairCount := 0
-	for _, g := range playedGroups {
-		if g.IsTractor {
-			playedTractorCount++
-		}
-		playedPairCount += pairUnitsInGroup(g)
-	}
 
 	if leadSuitInHand > 0 {
-		// Must match structure: if lead has pairs, must play pairs if available
-		if leadPairCount > 0 {
-			availablePairs := countAvailablePairs(hand, leadSuit, trumpSuit, level)
-			if availablePairs > 0 && playedPairCount < min(availablePairs, leadPairCount) {
-				return false
-			}
-		}
-
-		// Must match tractor count if possible
-		if leadTractorCount > 0 {
-			availableTractors := countAvailableTractors(hand, leadSuit, trumpSuit, level)
-			if availableTractors > 0 && playedTractorCount < min(availableTractors, leadTractorCount) {
-				return false
-			}
+		if leadSuitInHand > len(lead) && !validateForcedFollowStructure(leadGroups, playedLeadSuitCards, leadSuitCards, trumpSuit, level) {
+			return false
 		}
 
 		return true
 	}
 
-	// No lead suit cards: can play any cards
 	// But if playing trump (毙牌), must meet minimum tractor and pair counts
+	// No lead suit cards: if a valid trump cover is available, it must be used.
 	allTrump := true
 	for _, c := range played {
 		if !IsTrump(c, trumpSuit, level) {
@@ -639,14 +647,13 @@ func validateFollowing(played []Card, lead []Card, hand []Card, trumpSuit Suit, 
 
 	if allTrump {
 		// 毙牌: tractor and pair counts must meet or exceed lead's
-		availableTractors := countAvailableTractors(hand, trumpSuit, trumpSuit, level)
-		if availableTractors > 0 && playedTractorCount < min(availableTractors, leadTractorCount) {
-			return false
+		if satisfiesTrumpCover(played, lead, trumpSuit, level) {
+			return true
 		}
-		availablePairs := countAvailablePairs(hand, trumpSuit, trumpSuit, level)
-		if availablePairs > 0 && playedPairCount < min(availablePairs, leadPairCount) {
-			return false
-		}
+		return !hasRequiredTrumpCover(hand, lead, trumpSuit, level)
+	}
+	if hasRequiredTrumpCover(hand, lead, trumpSuit, level) {
+		return false
 	}
 
 	return true
@@ -669,6 +676,155 @@ func pairUnitsInGroup(g CardGroup) int {
 	default:
 		return 0
 	}
+}
+
+type followStats struct {
+	quads           int
+	triples         int
+	pairUnits       int
+	maxTractorUnits int
+}
+
+func validateForcedFollowStructure(leadGroups []CardGroup, playedSuitCards []Card, handSuitCards []Card, trumpSuit Suit, level Rank) bool {
+	need := leadObligationStats(leadGroups)
+	available := availableFollowStats(handSuitCards, trumpSuit, level)
+	played := playedFollowStats(playedSuitCards, trumpSuit, level)
+
+	if need.quads > 0 {
+		requiredQuads := min(available.quads, need.quads)
+		if played.quads < requiredQuads {
+			return false
+		}
+	}
+	if need.triples > 0 {
+		requiredTriples := min(available.triples, need.triples)
+		if played.triples < requiredTriples {
+			return false
+		}
+	}
+	if need.pairUnits > 0 {
+		coveredBySameType := min(played.quads, need.quads)*2 + min(played.triples, need.triples)
+		remainingPairUnits := need.pairUnits - coveredBySameType
+		if remainingPairUnits < 0 {
+			remainingPairUnits = 0
+		}
+		requiredTractorUnits := min(available.maxTractorUnits, remainingPairUnits)
+		if requiredTractorUnits >= 2 && played.maxTractorUnits < requiredTractorUnits {
+			return false
+		}
+		requiredPairs := min(available.pairUnits, remainingPairUnits)
+		if played.pairUnits < requiredPairs {
+			return false
+		}
+	}
+	return true
+}
+
+func followStatsSatisfy(need followStats, played followStats) bool {
+	if played.quads < need.quads || played.triples < need.triples {
+		return false
+	}
+	remainingPairUnits := need.pairUnits - need.quads*2 - need.triples
+	if remainingPairUnits < 0 {
+		remainingPairUnits = 0
+	}
+	if remainingPairUnits >= 2 && played.maxTractorUnits >= remainingPairUnits {
+		return true
+	}
+	return played.pairUnits >= remainingPairUnits
+}
+
+func (s followStats) hasCompulsoryShape() bool {
+	return s.quads > 0 || s.triples > 0 || s.pairUnits > 0
+}
+
+func leadObligationStats(groups []CardGroup) followStats {
+	var stats followStats
+	for _, g := range groups {
+		switch {
+		case g.IsTractor && g.IsQuad:
+			units := len(g.Cards) / 4
+			stats.quads += units
+			stats.pairUnits += units * 2
+		case g.IsTractor && g.IsTriple:
+			units := len(g.Cards) / 3
+			stats.triples += units
+			stats.pairUnits += units
+		case g.IsTractor:
+			units := len(g.Cards) / 2
+			stats.pairUnits += units
+			if units > stats.maxTractorUnits {
+				stats.maxTractorUnits = units
+			}
+		case g.IsQuad:
+			stats.quads++
+			stats.pairUnits += 2
+		case g.IsTriple:
+			stats.triples++
+			stats.pairUnits++
+		case g.IsPair:
+			stats.pairUnits++
+		}
+	}
+	return stats
+}
+
+func playedFollowStats(cards []Card, trumpSuit Suit, level Rank) followStats {
+	var stats followStats
+	for _, g := range AnalyzePlay(cards, trumpSuit, level) {
+		switch {
+		case g.IsTractor && g.IsQuad:
+			stats.quads += len(g.Cards) / 4
+		case g.IsTractor && g.IsTriple:
+			stats.triples += len(g.Cards) / 3
+		case g.IsTractor:
+			units := len(g.Cards) / 2
+			stats.pairUnits += units
+			if units > stats.maxTractorUnits {
+				stats.maxTractorUnits = units
+			}
+		case g.IsQuad:
+			stats.quads++
+		case g.IsTriple:
+			stats.triples++
+		case g.IsPair:
+			stats.pairUnits++
+		}
+	}
+	return stats
+}
+
+func availableFollowStats(cards []Card, trumpSuit Suit, level Rank) followStats {
+	stats := followStats{
+		quads:     len(findQuadsInCards(cards, trumpSuit, level)),
+		triples:   len(findTriplesInCards(cards, trumpSuit, level)),
+		pairUnits: countDistinctPairRanks(cards),
+	}
+	for _, tractor := range findTractorsInCards(cards, trumpSuit, level) {
+		units := len(tractor) / 2
+		if units > stats.maxTractorUnits {
+			stats.maxTractorUnits = units
+		}
+	}
+	return stats
+}
+
+func countDistinctPairRanks(cards []Card) int {
+	type key struct {
+		suit Suit
+		rank Rank
+	}
+	counts := make(map[key]int)
+	for _, c := range cards {
+		counts[key{suit: c.Suit, rank: c.Rank}]++
+	}
+	pairs := 0
+	for _, count := range counts {
+		if count >= 2 {
+			pairs++
+		}
+	}
+	return pairs
 }
 
 // countAvailablePairs counts pairs available in hand for a given suit
@@ -732,6 +888,7 @@ func DetermineTrickWinner(plays [][]Card, trumpSuit Suit, level Rank) int {
 		return 0 // All plays empty, first player wins by default
 	}
 
+	leadCards := plays[leadIdx]
 	leadSuit := EffectiveSuit(plays[leadIdx][0], trumpSuit, level)
 	winner := leadIdx
 
@@ -742,7 +899,7 @@ func DetermineTrickWinner(plays [][]Card, trumpSuit Suit, level Rank) int {
 		if len(plays[i]) == 0 {
 			continue
 		}
-		cmp := comparePlays(plays[i], plays[winner], trumpSuit, level, leadSuit)
+		cmp := comparePlays(plays[i], plays[winner], leadCards, trumpSuit, level, leadSuit)
 		if cmp > 0 {
 			winner = i
 		}
@@ -755,10 +912,10 @@ func DetermineTrickWinner(plays [][]Card, trumpSuit Suit, level Rank) int {
 // comparePlays compares two plays to determine which is stronger
 // Returns: 1 if a > b, -1 if a < b, 0 if equal
 // Rules:
-//  1. Trump beats non-trump (毙牌)
-//  2. Among same trump/non-trump: higher play type wins (tractor > pair > singles)
-//  3. Same type: compare best card
-func comparePlays(a, b []Card, trumpSuit Suit, level Rank, leadSuit Suit) int {
+//  1. A play must be all lead suit or a valid all-trump kill to win the trick.
+//  2. A play must satisfy the original lead structure before it can overtake.
+//  3. Matching structures compare by trump/suit rank.
+func comparePlays(a, b []Card, lead []Card, trumpSuit Suit, level Rank, leadSuit Suit) int {
 	// If either is empty, the non-empty one wins
 	if len(a) == 0 && len(b) == 0 {
 		return 0
@@ -770,41 +927,62 @@ func comparePlays(a, b []Card, trumpSuit Suit, level Rank, leadSuit Suit) int {
 		return 1
 	}
 
+	if len(lead) == 0 {
+		return 0
+	}
+
 	aIsTrump := isAllTrump(a, trumpSuit, level)
 	bIsTrump := isAllTrump(b, trumpSuit, level)
+	leadIsTrump := isAllTrump(lead, trumpSuit, level)
+
+	aCanTake := playCanTakeTrick(a, leadSuit, trumpSuit, level)
+	bCanTake := playCanTakeTrick(b, leadSuit, trumpSuit, level)
+	if aCanTake != bCanTake {
+		if aCanTake {
+			return 1
+		}
+		return -1
+	}
+	if !aCanTake {
+		return 0
+	}
+
+	aMatchesLead := playMatchesLeadStructure(a, lead, leadIsTrump, trumpSuit, level)
+	bMatchesLead := playMatchesLeadStructure(b, lead, leadIsTrump, trumpSuit, level)
+	if aMatchesLead != bMatchesLead {
+		if aMatchesLead {
+			return 1
+		}
+		return -1
+	}
+	if !aMatchesLead {
+		return 0
+	}
 
 	aType := playType(a, trumpSuit, level)
 	bType := playType(b, trumpSuit, level)
 
-	// If both are trump or both non-trump: compare purely by type then best card
-	if aIsTrump == bIsTrump {
+	// A valid trump kill beats any lead-suit play after structure checks.
+	if aIsTrump != bIsTrump {
+		if aIsTrump {
+			return 1
+		}
+		return -1
+	}
+	if aIsTrump && bIsTrump && !leadIsTrump {
 		if aType != bType {
 			if aType > bType {
 				return 1
 			}
 			return -1
 		}
-		// Same play type: compare best card
-		aBest := bestCardInPlay(a, trumpSuit, level, leadSuit)
-		bBest := bestCardInPlay(b, trumpSuit, level, leadSuit)
-		return CompareCards(aBest, bBest, trumpSuit, level, leadSuit)
 	}
-
-	// 毙牌 scenario: one side is trump, the other is non-trump
-	// The 毙牌 side must have AT LEAST the same structure type to win.
-	// E.g. a single trump card cannot 毙 a non-trump pair.
-	if aIsTrump && !bIsTrump {
-		// a (trump) is trying to 毙 b (non-trump)
-		if aType >= bType {
-			return 1
-		}
-		return -1
+	if !samePlayShape(a, b, trumpSuit, level) {
+		return 0
 	}
-	// !aIsTrump && bIsTrump
-	if bType >= aType {
-		return -1
-	}
-	return 1
+	aBest := bestCardInPlay(a, trumpSuit, level, leadSuit)
+	bBest := bestCardInPlay(b, trumpSuit, level, leadSuit)
+	return CompareCards(aBest, bBest, trumpSuit, level, leadSuit)
 }
 
 // isAllTrump checks if all cards in a play are trump
@@ -815,6 +993,127 @@ func isAllTrump(cards []Card, trumpSuit Suit, level Rank) bool {
 		}
 	}
 	return true
+}
+
+func playCanTakeTrick(cards []Card, leadSuit Suit, trumpSuit Suit, level Rank) bool {
+	return isAllTrump(cards, trumpSuit, level) || isAllLeadSuit(cards, leadSuit, trumpSuit, level)
+}
+
+func isAllLeadSuit(cards []Card, leadSuit Suit, trumpSuit Suit, level Rank) bool {
+	if len(cards) == 0 {
+		return false
+	}
+	for _, c := range cards {
+		if EffectiveSuit(c, trumpSuit, level) != leadSuit {
+			return false
+		}
+	}
+	return true
+}
+
+func playMatchesLeadStructure(cards []Card, lead []Card, leadIsTrump bool, trumpSuit Suit, level Rank) bool {
+	if leadIsTrump || !isAllTrump(cards, trumpSuit, level) {
+		return samePlayShape(cards, lead, trumpSuit, level)
+	}
+	return satisfiesTrumpCover(cards, lead, trumpSuit, level)
+}
+
+func satisfiesTrumpCover(cards []Card, lead []Card, trumpSuit Suit, level Rank) bool {
+	if !isAllTrump(cards, trumpSuit, level) {
+		return false
+	}
+	return followStatsSatisfy(leadObligationStats(AnalyzePlay(lead, trumpSuit, level)), playedFollowStats(cards, trumpSuit, level))
+}
+
+func hasRequiredTrumpCover(hand []Card, lead []Card, trumpSuit Suit, level Rank) bool {
+	trumpCards := make([]Card, 0)
+	for _, c := range hand {
+		if IsTrump(c, trumpSuit, level) {
+			trumpCards = append(trumpCards, c)
+		}
+	}
+	if len(trumpCards) < len(lead) {
+		return false
+	}
+	need := leadObligationStats(AnalyzePlay(lead, trumpSuit, level))
+	if !need.hasCompulsoryShape() {
+		return false
+	}
+	return followStatsSatisfy(need, availableFollowStats(trumpCards, trumpSuit, level))
+}
+
+func samePlayShape(a []Card, b []Card, trumpSuit Suit, level Rank) bool {
+	aShapes := collectGroupShapes(AnalyzePlay(a, trumpSuit, level))
+	bShapes := collectGroupShapes(AnalyzePlay(b, trumpSuit, level))
+	if len(aShapes) != len(bShapes) {
+		return false
+	}
+	sortGroupShapes(aShapes)
+	sortGroupShapes(bShapes)
+	for i := range aShapes {
+		if aShapes[i] != bShapes[i] {
+			return false
+		}
+	}
+	return true
+}
+
+type playGroupShape struct {
+	kind  int
+	units int
+}
+
+func collectGroupShapes(groups []CardGroup) []playGroupShape {
+	shapes := make([]playGroupShape, 0, len(groups))
+	for _, g := range groups {
+		shapes = append(shapes, playGroupShape{
+			kind:  groupShapeKind(g),
+			units: groupShapeUnits(g),
+		})
+	}
+	return shapes
+}
+
+func groupShapeKind(g CardGroup) int {
+	switch {
+	case g.IsTractor && g.IsQuad:
+		return 7
+	case g.IsTractor && g.IsTriple:
+		return 6
+	case g.IsTractor:
+		return 5
+	case g.IsQuad:
+		return 4
+	case g.IsTriple:
+		return 3
+	case g.IsPair:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func groupShapeUnits(g CardGroup) int {
+	switch {
+	case g.IsTractor && g.IsQuad:
+		return len(g.Cards) / 4
+	case g.IsTractor && g.IsTriple:
+		return len(g.Cards) / 3
+	case g.IsTractor:
+		return len(g.Cards) / 2
+	default:
+		return len(g.Cards)
+	}
+}
+
+func sortGroupShapes(shapes []playGroupShape) {
+	for i := 0; i < len(shapes); i++ {
+		for j := i + 1; j < len(shapes); j++ {
+			if shapes[j].kind < shapes[i].kind || (shapes[j].kind == shapes[i].kind && shapes[j].units < shapes[i].units) {
+				shapes[i], shapes[j] = shapes[j], shapes[i]
+			}
+		}
+	}
 }
 
 // playType returns the type strength of a play:
@@ -842,41 +1141,51 @@ func playType(cards []Card, trumpSuit Suit, level Rank) int {
 		rsCount[k]++
 	}
 
-	// Determine max consecutive rank sets by triple, quadruple threshold
-	// Collect ranks with count>=2, >=3, >=4
-	ranksWithPair := make(map[Rank]bool)
-	ranksWithTriple := make(map[Rank]bool)
-	ranksWithQuad := make(map[Rank]bool)
+	// Determine max consecutive rank sets by threshold, keeping each actual
+	// suit separate so trump-side specials from different suits cannot merge
+	// into one tractor.
+	ranksWithPair := make(map[Suit]map[Rank]bool)
+	ranksWithTriple := make(map[Suit]map[Rank]bool)
+	ranksWithQuad := make(map[Suit]map[Rank]bool)
 	for k, cnt := range rsCount {
 		if cnt >= 2 {
-			ranksWithPair[k.rank] = true
+			if ranksWithPair[k.suit] == nil {
+				ranksWithPair[k.suit] = make(map[Rank]bool)
+			}
+			ranksWithPair[k.suit][k.rank] = true
 		}
 		if cnt >= 3 {
-			ranksWithTriple[k.rank] = true
+			if ranksWithTriple[k.suit] == nil {
+				ranksWithTriple[k.suit] = make(map[Rank]bool)
+			}
+			ranksWithTriple[k.suit][k.rank] = true
 		}
 		if cnt >= 4 {
-			ranksWithQuad[k.rank] = true
+			if ranksWithQuad[k.suit] == nil {
+				ranksWithQuad[k.suit] = make(map[Rank]bool)
+			}
+			ranksWithQuad[k.suit][k.rank] = true
 		}
 	}
 
 	// Helper: check if a set of ranks forms consecutive sequence
-	hasConsecutive := func(ranks map[Rank]bool, minLength int) bool {
-		var rlist []Rank
-		for r := range ranks {
-			if r != level { // level rank cards don't form normal sequences
+	hasConsecutive := func(ranksBySuit map[Suit]map[Rank]bool, minLength int) bool {
+		for _, ranks := range ranksBySuit {
+			var rlist []Rank
+			for r := range ranks {
 				rlist = append(rlist, r)
 			}
-		}
-		sortRanks(rlist, trumpSuit, level)
-		streak := 1
-		for i := 1; i < len(rlist); i++ {
-			if areConsecutiveRanks(rlist[i-1], rlist[i], trumpSuit, level) {
-				streak++
-				if streak >= minLength {
-					return true
+			sortRanks(rlist, trumpSuit, level)
+			streak := 1
+			for i := 1; i < len(rlist); i++ {
+				if areConsecutiveRanks(rlist[i-1], rlist[i], trumpSuit, level) {
+					streak++
+					if streak >= minLength {
+						return true
+					}
+				} else {
+					streak = 1
 				}
-			} else {
-				streak = 1
 			}
 		}
 		return false

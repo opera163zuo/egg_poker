@@ -274,12 +274,12 @@ func GroupBySuit(cards []Card, trumpSuit Suit, level Rank) map[Suit][]Card {
 }
 
 // RankLevel converts an integer level to a Rank.
-// Supported level progression is 2-A.
+// Supported level progression is 3-A. 2 is a permanent trump, not a level.
 func RankLevel(level int) Rank {
-	if level >= int(Rank2) && level <= int(RankA) {
+	if level >= int(Rank3) && level <= int(RankA) {
 		return Rank(level)
 	}
-	return Rank2
+	return Rank3
 }
 
 // LevelFromRank converts a Rank to a level number for game progression
@@ -321,7 +321,7 @@ func LevelFromRank(r Rank) int {
 }
 
 // NextLevel returns the next level rank after the given one.
-// Level progression: 2,3,4,5,6,7,8,9,10,J,Q,K,A,then game won.
+// Level progression: 3,4,5,6,7,8,9,10,J,Q,K,A,then game won.
 func NextLevel(current Rank) Rank {
 	switch current {
 	case RankGameWon:
@@ -329,10 +329,10 @@ func NextLevel(current Rank) Rank {
 	case RankA:
 		return RankGameWon
 	default:
-		if current >= Rank2 && current < RankA {
+		if current >= Rank3 && current < RankA {
 			return current + 1
 		}
-		return Rank2
+		return Rank3
 	}
 }
 

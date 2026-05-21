@@ -80,12 +80,13 @@ func TestE1_TractorDetection(t *testing.T) {
 		}
 	}
 	if !foundTractor {
-		t.Error("FAIL: K+K+Q+Q should be a tractor when level=5 (K=13, Q=12, consecutive skipping 5)")
+		t.Error("FAIL: K+K+Q+Q should be a tractor when level=5")
 	} else {
-		t.Log("OK: K+K+Q+Q detected as tractor (K and Q consecutive when level=5)")
+		t.Log("OK: K+K+Q+Q detected as tractor")
 	}
 
-	// 4+4+6+6 should be a tractor when level=5 (4 and 6 consecutive skipping 5)
+	// 4+4+6+6 should NOT be a tractor when level=5 because the level gap
+	// cannot be skipped inside a tractor.
 	cards46 := []Card{
 		{Suit: SuitSpade, Rank: Rank4, Copy: 0},
 		{Suit: SuitSpade, Rank: Rank4, Copy: 1},
@@ -99,10 +100,10 @@ func TestE1_TractorDetection(t *testing.T) {
 			foundTractor = true
 		}
 	}
-	if !foundTractor {
-		t.Error("FAIL: 4+4+6+6 should be a tractor when level=5")
+	if foundTractor {
+		t.Error("FAIL: 4+4+6+6 should NOT be a tractor when level=5")
 	} else {
-		t.Log("OK: 4+4+6+6 detected as tractor")
+		t.Log("OK: 4+4+6+6 correctly rejected as tractor")
 	}
 
 	// A+A+J+J should NOT be a tractor (A=14, J=11, not consecutive)
@@ -164,7 +165,7 @@ func TestE1_QuadVsPairComparison(t *testing.T) {
 		{Suit: SuitSpade, Rank: RankQ, Copy: 3},
 	}
 
-	cmp := comparePlays(cardsK, cardsQ, trumpSuit, level, SuitSpade)
+	cmp := comparePlays(cardsK, cardsQ, cardsK, trumpSuit, level, SuitSpade)
 	if cmp <= 0 {
 		t.Errorf("FAIL: K quad should beat Q quad, got cmp=%d", cmp)
 	} else {

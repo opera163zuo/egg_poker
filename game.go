@@ -66,6 +66,32 @@ type Game struct {
 
 	lastResultSummary string
 	flowTestMode      bool
+
+	playAudit  func(playAuditEvent)
+	trickAudit func(trickAuditEvent)
+}
+
+type playAuditEvent struct {
+	HandNumber  int
+	TrickNumber int
+	Player      PlayerPosition
+	LeadPlayer  PlayerPosition
+	TrumpSuit   Suit
+	Level       Rank
+	HandBefore  []Card
+	LeadCards   []Card
+	Played      []Card
+}
+
+type trickAuditEvent struct {
+	HandNumber  int
+	TrickNumber int
+	LeadPlayer  PlayerPosition
+	TrumpSuit   Suit
+	Level       Rank
+	Plays       map[PlayerPosition][]Card
+	Winner      PlayerPosition
+	Points      int
 }
 
 type BottomScoreResult struct {
@@ -80,7 +106,7 @@ func NewGame(gameUI baseui.GameUI) *Game {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	g := &Game{
-		Level:         [2]Rank{Rank2, Rank2},
+		Level:         [2]Rank{Rank3, Rank3},
 		rng:           rng,
 		ui:            gameUI,
 		uiPhase:       baseui.PhaseWelcome,
@@ -682,6 +708,24 @@ func (g *Game) PlayTrickFromLead(leadPlayer PlayerPosition) (PlayerPosition, boo
 			cards = aiPlay(player, trick, g)
 		}
 
+		if g.playAudit != nil {
+			leadCards := []Card(nil)
+			if trick.PlayerCount() > 0 {
+				leadCards = append(leadCards, trick.LeadCards()...)
+			}
+			g.playAudit(playAuditEvent{
+				HandNumber:  g.handsPlayed + 1,
+				TrickNumber: g.TrickCount + 1,
+				Player:      currentPlayer,
+				LeadPlayer:  leadPlayer,
+				TrumpSuit:   g.TrumpSuit,
+				Level:       level,
+				HandBefore:  append([]Card(nil), player.Hand...),
+				LeadCards:   leadCards,
+				Played:      append([]Card(nil), cards...),
+			})
+		}
+
 		trick.AddPlay(currentPlayer, cards)
 		player.RemoveCards(cards)
 
@@ -706,6 +750,22 @@ func (g *Game) PlayTrickFromLead(leadPlayer PlayerPosition) (PlayerPosition, boo
 	winner := trick.Winner()
 	g.TrickWinner = winner
 	g.TrickCount++
+	if g.trickAudit != nil {
+		plays := make(map[PlayerPosition][]Card, len(trick.Plays))
+		for pos, cards := range trick.Plays {
+			plays[pos] = append([]Card(nil), cards...)
+		}
+		g.trickAudit(trickAuditEvent{
+			HandNumber:  g.handsPlayed + 1,
+			TrickNumber: g.TrickCount,
+			LeadPlayer:  leadPlayer,
+			TrumpSuit:   g.TrumpSuit,
+			Level:       level,
+			Plays:       plays,
+			Winner:      winner,
+			Points:      trick.Points(),
+		})
+	}
 
 	return winner, false
 }
@@ -1064,7 +1124,7 @@ func (g *Game) Run() {
 	for {
 		g.resetForNewMatch()
 		g.setPhase(baseui.PhaseWelcome)
-		g.showMessage("升级（拖拉机）纸牌游戏\n四副牌 · 从2开始打 · 4人对战",
+		g.showMessage("升级（拖拉机）纸牌游戏\n四副牌 · 从3开始打 · 4人对战",
 			[]baseui.ButtonSpec{{ID: string(baseui.ActionStart), Label: "[Enter:开始游戏]", Enabled: true}})
 		started := false
 		for {

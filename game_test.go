@@ -85,9 +85,9 @@ func TestTrumpDetection(t *testing.T) {
 	if !IsTrump(Card{Suit: SuitSpade, Rank: Rank10}, trumpSuit, level) {
 		t.Error("Level rank of any suit should be trump")
 	}
-	// 2 is not a permanent trump unless it is the current level or trump suit
-	if IsTrump(Card{Suit: SuitClub, Rank: Rank2}, trumpSuit, level) {
-		t.Error("2 should not be a permanent trump")
+	// 2 is always a permanent trump
+	if !IsTrump(Card{Suit: SuitClub, Rank: Rank2}, trumpSuit, level) {
+		t.Error("2 should be a permanent trump")
 	}
 	// Trump suit cards are trump
 	if !IsTrump(Card{Suit: SuitHeart, Rank: Rank7}, trumpSuit, level) {
@@ -107,6 +107,8 @@ func TestTrumpOrder(t *testing.T) {
 	smallJoker := Card{Suit: SuitJoker, Rank: RankSmallJoker}
 	mainLevel := Card{Suit: SuitHeart, Rank: Rank10}
 	offLevel := Card{Suit: SuitSpade, Rank: Rank10}
+	main2 := Card{Suit: SuitHeart, Rank: Rank2}
+	off2 := Card{Suit: SuitClub, Rank: Rank2}
 	trump2 := Card{Suit: SuitHeart, Rank: Rank2}
 	trumpA := Card{Suit: SuitHeart, Rank: RankA}
 
@@ -117,8 +119,10 @@ func TestTrumpOrder(t *testing.T) {
 		{bigJoker, smallJoker, 1},
 		{smallJoker, mainLevel, 1},
 		{mainLevel, offLevel, 1},
-		{offLevel, trumpA, 1},
-		{trumpA, trump2, 1},
+		{offLevel, main2, 1},
+		{main2, off2, 1},
+		{off2, trumpA, 1},
+		{trump2, trumpA, 1},
 	}
 
 	for _, c := range cases {
@@ -380,7 +384,7 @@ func TestCanBidIncludesSingleLevel(t *testing.T) {
 
 func TestLevelProgressionStopsAfterA(t *testing.T) {
 	sequence := []Rank{
-		Rank2, Rank3, Rank4, Rank5, Rank6, Rank7, Rank8, Rank9,
+		Rank3, Rank4, Rank5, Rank6, Rank7, Rank8, Rank9,
 		Rank10, RankJ, RankQ, RankK, RankA, RankGameWon,
 	}
 	for i := 0; i < len(sequence)-1; i++ {
@@ -388,8 +392,11 @@ func TestLevelProgressionStopsAfterA(t *testing.T) {
 			t.Fatalf("NextLevel(%v) = %v, want %v", sequence[i], got, sequence[i+1])
 		}
 	}
-	if RankLevel(15) != Rank2 {
-		t.Fatal("level 15 is outside the game progression and should fall back to 2")
+	if RankLevel(2) != Rank3 {
+		t.Fatal("2 is permanent trump, so level 2 should fall back to 3")
+	}
+	if RankLevel(15) != Rank3 {
+		t.Fatal("level 15 is outside the game progression and should fall back to 3")
 	}
 }
 
@@ -694,12 +701,12 @@ func TestDealTimeAIBidsAndCountersAsLevelCardsArrive(t *testing.T) {
 }
 
 func TestBidRevealsShowTheActualDeclaredLevelCards(t *testing.T) {
-	g := &Game{Level: [2]Rank{Rank2, Rank2}, Dealer: PositionSouth, TrumpSuit: SuitJoker}
+	g := &Game{Level: [2]Rank{Rank3, Rank3}, Dealer: PositionSouth, TrumpSuit: SuitJoker}
 	g.Players[PositionWest] = NewPlayer(PositionWest, false)
 	g.Players[PositionWest].Hand = []Card{
-		{Suit: SuitHeart, Rank: Rank2, Copy: 0},
-		{Suit: SuitHeart, Rank: Rank2, Copy: 1},
-		{Suit: SuitHeart, Rank: Rank2, Copy: 2},
+		{Suit: SuitHeart, Rank: Rank3, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank3, Copy: 1},
+		{Suit: SuitHeart, Rank: Rank3, Copy: 2},
 		{Suit: SuitSpade, Rank: Rank9, Copy: 0},
 	}
 
@@ -711,14 +718,14 @@ func TestBidRevealsShowTheActualDeclaredLevelCards(t *testing.T) {
 		t.Fatalf("expected three revealed bid cards, got %d: %#v", len(revealed), revealed)
 	}
 	for _, card := range revealed {
-		if card.Suit != SuitHeart.Symbol() || card.Rank != Rank2.String() {
+		if card.Suit != SuitHeart.Symbol() || card.Rank != Rank3.String() {
 			t.Fatalf("expected only heart level cards to be revealed, got %#v", revealed)
 		}
 	}
 }
 
 func TestHandleBottomScoreReturnsRevealResultAndAddsScore(t *testing.T) {
-	g := &Game{Level: [2]Rank{Rank2, Rank2}, Dealer: PositionSouth, TrumpSuit: SuitDiamond}
+	g := &Game{Level: [2]Rank{Rank3, Rank3}, Dealer: PositionSouth, TrumpSuit: SuitDiamond}
 	g.TrickWinner = PositionWest
 	g.BottomCards = []Card{
 		{Suit: SuitHeart, Rank: Rank5, Copy: 0},
@@ -759,7 +766,7 @@ func TestHandleBottomScoreDoesNotRequireTrumpToCaptureBottom(t *testing.T) {
 }
 
 func TestHandleBottomScoreDoesNotRevealWhenDealerTeamWinsLastTrick(t *testing.T) {
-	g := &Game{Level: [2]Rank{Rank2, Rank2}, Dealer: PositionSouth, TrumpSuit: SuitDiamond}
+	g := &Game{Level: [2]Rank{Rank3, Rank3}, Dealer: PositionSouth, TrumpSuit: SuitDiamond}
 	g.TrickWinner = PositionNorth
 	g.BottomCards = []Card{
 		{Suit: SuitHeart, Rank: Rank5, Copy: 0},
@@ -777,7 +784,7 @@ func TestHandleBottomScoreDoesNotRevealWhenDealerTeamWinsLastTrick(t *testing.T)
 }
 
 func TestShouldRevealBottomWhenOpponentsReachStageScore(t *testing.T) {
-	g := &Game{Level: [2]Rank{Rank2, Rank2}, Dealer: PositionSouth, TrumpSuit: SuitDiamond}
+	g := &Game{Level: [2]Rank{Rank3, Rank3}, Dealer: PositionSouth, TrumpSuit: SuitDiamond}
 	g.TeamScore[Team1] = 160
 
 	result := BottomScoreResult{Captured: false, Winner: PositionNorth, BasePoints: 25}
@@ -1015,42 +1022,23 @@ func TestNonTrumpDisplayOrder(t *testing.T) {
 	}
 }
 
-// --- Consecutive pair (tractor) tests with level-rank skipping ---
+// --- Consecutive pair (tractor) tests without skipping across the level gap ---
 
-func TestConsecutivePairsSkipLevelRank(t *testing.T) {
-	// When level=5, ♥4+♥4 and ♥6+♥6 should form a tractor
-	// because the level rank (5) is skipped in the non-trump suit
+func TestConsecutivePairsDoNotSkipLevelRankGap(t *testing.T) {
+	// When level=5, 44 + 66 cannot jump across the removed level-rank gap.
 	level := Rank5
 	trumpSuit := SuitSpade
 
 	pair4 := []Card{{Suit: SuitHeart, Rank: Rank4, Copy: 0}, {Suit: SuitHeart, Rank: Rank4, Copy: 1}}
 	pair6 := []Card{{Suit: SuitHeart, Rank: Rank6, Copy: 0}, {Suit: SuitHeart, Rank: Rank6, Copy: 1}}
 
-	// 44 + 66 should be detected as a tractor when level=5
-	tractorCards := append(pair4, pair6...)
-	groups := AnalyzePlay(tractorCards, trumpSuit, level)
-
-	foundTractor := false
+	cards := append(pair4, pair6...)
+	groups := AnalyzePlay(cards, trumpSuit, level)
 	for _, g := range groups {
-		if g.IsTractor && len(g.Cards) == 4 {
-			foundTractor = true
-			break
+		if g.IsTractor {
+			t.Error("44+66 should NOT be detected as a tractor when level=5")
+			return
 		}
-	}
-	if !foundTractor {
-		t.Error("44+66 should be detected as a tractor when level=5 (skipping rank 5)")
-	}
-
-	// Verify the tractor is a valid leading play
-	hand := make([]Card, len(tractorCards))
-	copy(hand, tractorCards)
-	otherHands := [][]Card{
-		{{Suit: SuitClub, Rank: RankA, Copy: 0}},
-		{{Suit: SuitDiamond, Rank: RankA, Copy: 0}},
-		{},
-	}
-	if !ValidatePlay(tractorCards, nil, hand, otherHands, trumpSuit, level) {
-		t.Error("44+66 tractor should be a valid leading play when level=5")
 	}
 }
 
@@ -1097,6 +1085,40 @@ func TestNormalConsecutivePairsUnaffected(t *testing.T) {
 	}
 }
 
+func TestTrumpTractorDoesNotSkipLevelGap(t *testing.T) {
+	level := Rank10
+	trumpSuit := SuitHeart
+
+	cards := []Card{
+		{Suit: SuitHeart, Rank: RankJ, Copy: 0},
+		{Suit: SuitHeart, Rank: RankJ, Copy: 1},
+		{Suit: SuitHeart, Rank: Rank9, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank9, Copy: 1},
+	}
+	for _, g := range AnalyzePlay(cards, trumpSuit, level) {
+		if g.IsTractor {
+			t.Fatal("JJ+99 should NOT form a tractor when level=10")
+		}
+	}
+}
+
+func TestTrumpTractorRequiresSameActualSuit(t *testing.T) {
+	level := Rank10
+	trumpSuit := SuitClub
+
+	cards := []Card{
+		{Suit: SuitHeart, Rank: Rank2, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank2, Copy: 1},
+		{Suit: SuitClub, Rank: Rank3, Copy: 0},
+		{Suit: SuitClub, Rank: Rank3, Copy: 1},
+	}
+	for _, g := range AnalyzePlay(cards, trumpSuit, level) {
+		if g.IsTractor {
+			t.Fatal("off-2 pair plus trump-3 pair should NOT form a tractor across actual suits")
+		}
+	}
+}
+
 // --- ResolveThrow pair protection tests ---
 
 func TestSinglePairNotResolvedByResolveThrow(t *testing.T) {
@@ -1125,10 +1147,10 @@ func TestSingleTractorNotResolvedByResolveThrow(t *testing.T) {
 	level := Rank5
 	trumpSuit := SuitSpade
 
-	// 44+66 tractor when level=5 (now detected as tractor)
-	pair4 := []Card{{Suit: SuitHeart, Rank: Rank4, Copy: 0}, {Suit: SuitHeart, Rank: Rank4, Copy: 1}}
-	pair6 := []Card{{Suit: SuitHeart, Rank: Rank6, Copy: 0}, {Suit: SuitHeart, Rank: Rank6, Copy: 1}}
-	tractorCards := append(pair4, pair6...)
+	// 77+88 remains a normal tractor and should never be resolved away.
+	pair7 := []Card{{Suit: SuitHeart, Rank: Rank7, Copy: 0}, {Suit: SuitHeart, Rank: Rank7, Copy: 1}}
+	pair8 := []Card{{Suit: SuitHeart, Rank: Rank8, Copy: 0}, {Suit: SuitHeart, Rank: Rank8, Copy: 1}}
+	tractorCards := append(pair7, pair8...)
 
 	// Other hands have higher pairs
 	allHands := [][]Card{
@@ -1320,7 +1342,7 @@ func TestPairNotBeatenByDiffSuitSameRankTrump(t *testing.T) {
 	// 主牌是方块，用户出一对方块7
 	// 对家出红桃2 + 方块2（其中2是级牌时，不同花色的两张级牌）
 	// 系统应判用户更大，因为红桃2+方块2不算对子
-	level := Rank2
+	level := Rank5
 	trumpSuit := SuitDiamond
 
 	// 用户出一对方块7
@@ -1350,7 +1372,7 @@ func TestPairNotBeatenByDiffSuitSameRankTrump(t *testing.T) {
 
 	// Verify: comparePlays should say lead wins
 	leadSuit := EffectiveSuit(lead[0], trumpSuit, level)
-	cmp := comparePlays(lead, response, trumpSuit, level, leadSuit)
+	cmp := comparePlays(lead, response, lead, trumpSuit, level, leadSuit)
 	if cmp <= 0 {
 		t.Errorf("comparePlays(方块7对, 红桃2+方块2) = %d, expected >0 (lead should win)", cmp)
 	}
@@ -1359,7 +1381,7 @@ func TestPairNotBeatenByDiffSuitSameRankTrump(t *testing.T) {
 func TestKillNonTrumpPairNeedsTrumpPair(t *testing.T) {
 	// 首出是一对非主牌对子（如梅花7）
 	// 毙掉它需要一对主牌，不能用两张不同的主牌
-	level := Rank2
+	level := Rank5
 	trumpSuit := SuitDiamond
 
 	// 首出：梅花7对（非主牌）
@@ -1376,7 +1398,7 @@ func TestKillNonTrumpPairNeedsTrumpPair(t *testing.T) {
 
 	// Compare: lead should win because badKill is not a pair
 	leadSuit := EffectiveSuit(lead[0], trumpSuit, level)
-	cmp := comparePlays(badKill, lead, trumpSuit, level, leadSuit)
+	cmp := comparePlays(badKill, lead, lead, trumpSuit, level, leadSuit)
 	if cmp >= 0 {
 		t.Error("Two different trump cards (non-pair) should NOT beat a non-trump pair")
 	}
@@ -1386,7 +1408,7 @@ func TestKillNonTrumpPairNeedsTrumpPair(t *testing.T) {
 		{Suit: SuitDiamond, Rank: Rank7, Copy: 0},
 		{Suit: SuitDiamond, Rank: Rank7, Copy: 1},
 	}
-	cmp = comparePlays(goodKill, lead, trumpSuit, level, leadSuit)
+	cmp = comparePlays(goodKill, lead, lead, trumpSuit, level, leadSuit)
 	if cmp <= 0 {
 		t.Error("A genuine trump pair should beat a non-trump pair")
 	}
@@ -1427,7 +1449,7 @@ func TestPairRequiresSameActualSuit(t *testing.T) {
 }
 
 func TestPlayTypeRequiresSameActualSuit(t *testing.T) {
-	level := Rank2
+	level := Rank5
 	trumpSuit := SuitDiamond
 
 	// Two cards of same rank, different suits — playType should NOT be pair (2)
@@ -1442,7 +1464,7 @@ func TestPlayTypeRequiresSameActualSuit(t *testing.T) {
 }
 
 func TestFindPairsInCardsRequiresSameActualSuit(t *testing.T) {
-	level := Rank2
+	level := Rank5
 	trumpSuit := SuitDiamond
 
 	cards := []Card{
@@ -1468,7 +1490,7 @@ func TestFindPairsInCardsRequiresSameActualSuit(t *testing.T) {
 func TestComparePlaysPairVsTwoLevelRankCards(t *testing.T) {
 	// Scenario from bug report: trump=Diamond, lead=一对7(Diamond),
 	// response=红桃2+方块2 (two different-suit level-rank cards when level=2)
-	level := Rank2
+	level := Rank5
 	trumpSuit := SuitDiamond
 
 	lead := []Card{
@@ -1481,7 +1503,7 @@ func TestComparePlaysPairVsTwoLevelRankCards(t *testing.T) {
 	}
 
 	leadSuit := EffectiveSuit(lead[0], trumpSuit, level)
-	cmp := comparePlays(lead, response, trumpSuit, level, leadSuit)
+	cmp := comparePlays(lead, response, lead, trumpSuit, level, leadSuit)
 	if cmp <= 0 {
 		t.Errorf("Lead pair should beat two level-rank cards of different suits: comparePlays=%d", cmp)
 	}
@@ -1558,7 +1580,7 @@ func TestValidateFollowingPairNotForceMax(t *testing.T) {
 }
 
 func TestValidateFollowingPairAllowsTrumpSinglesWhenNoActualPair(t *testing.T) {
-	level := Rank2
+	level := Rank5
 	trumpSuit := SuitDiamond
 	lead := []Card{
 		{Suit: SuitDiamond, Rank: Rank8, Copy: 0},
@@ -1585,7 +1607,7 @@ func TestValidateFollowingPairAllowsTrumpSinglesWhenNoActualPair(t *testing.T) {
 }
 
 func TestValidateFollowingPairStillRequiresActualPairWhenAvailable(t *testing.T) {
-	level := Rank2
+	level := Rank5
 	trumpSuit := SuitDiamond
 	lead := []Card{
 		{Suit: SuitDiamond, Rank: Rank8, Copy: 0},
@@ -1663,6 +1685,131 @@ func TestValidateFollowingAllowsTrumpSinglesWhenNoTrumpPairAvailable(t *testing.
 	}
 	if !ValidatePlay(played, lead, hand, nil, trumpSuit, level) {
 		t.Fatal("expected loose trump singles to be playable when no trump pair is available")
+	}
+}
+
+func TestValidateFollowingRequiresLargestAvailableTractor(t *testing.T) {
+	level := Rank10
+	trumpSuit := SuitHeart
+	lead := []Card{
+		{Suit: SuitSpade, Rank: Rank7, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank7, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank8, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank8, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank9, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank9, Copy: 1},
+	}
+	hand := []Card{
+		{Suit: SuitSpade, Rank: Rank3, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank3, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank4, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank4, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank5, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank5, Copy: 1},
+		{Suit: SuitSpade, Rank: RankJ, Copy: 0},
+		{Suit: SuitSpade, Rank: RankQ, Copy: 0},
+	}
+	shortTractor := []Card{
+		{Suit: SuitSpade, Rank: Rank3, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank3, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank4, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank4, Copy: 1},
+		{Suit: SuitSpade, Rank: RankJ, Copy: 0},
+		{Suit: SuitSpade, Rank: RankQ, Copy: 0},
+	}
+	fullTractor := []Card{
+		{Suit: SuitSpade, Rank: Rank3, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank3, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank4, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank4, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank5, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank5, Copy: 1},
+	}
+
+	if ValidatePlay(shortTractor, lead, hand, nil, trumpSuit, level) {
+		t.Fatal("expected short tractor plus singles to be invalid when a longer same-suit tractor is available")
+	}
+	if !ValidatePlay(fullTractor, lead, hand, nil, trumpSuit, level) {
+		t.Fatal("expected the largest available same-suit tractor to be valid")
+	}
+}
+
+func TestValidateFollowingRequiresAvailableTrumpCoverWhenVoid(t *testing.T) {
+	level := Rank10
+	trumpSuit := SuitHeart
+	lead := []Card{
+		{Suit: SuitClub, Rank: Rank5, Copy: 0},
+		{Suit: SuitClub, Rank: Rank5, Copy: 1},
+		{Suit: SuitClub, Rank: Rank6, Copy: 0},
+		{Suit: SuitClub, Rank: Rank6, Copy: 1},
+	}
+	hand := []Card{
+		{Suit: SuitHeart, Rank: Rank7, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank7, Copy: 1},
+		{Suit: SuitHeart, Rank: Rank8, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank8, Copy: 1},
+		{Suit: SuitSpade, Rank: RankA, Copy: 0},
+		{Suit: SuitSpade, Rank: RankK, Copy: 0},
+		{Suit: SuitDiamond, Rank: RankQ, Copy: 0},
+		{Suit: SuitDiamond, Rank: RankJ, Copy: 0},
+	}
+	discard := []Card{
+		{Suit: SuitSpade, Rank: RankA, Copy: 0},
+		{Suit: SuitSpade, Rank: RankK, Copy: 0},
+		{Suit: SuitDiamond, Rank: RankQ, Copy: 0},
+		{Suit: SuitDiamond, Rank: RankJ, Copy: 0},
+	}
+	trumpCover := []Card{
+		{Suit: SuitHeart, Rank: Rank7, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank7, Copy: 1},
+		{Suit: SuitHeart, Rank: Rank8, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank8, Copy: 1},
+	}
+
+	if ValidatePlay(discard, lead, hand, nil, trumpSuit, level) {
+		t.Fatal("expected discard to be invalid when a matching trump cover is available")
+	}
+	if !ValidatePlay(trumpCover, lead, hand, nil, trumpSuit, level) {
+		t.Fatal("expected matching trump tractor cover to be valid")
+	}
+}
+
+func TestAISafePlayUsesRequiredTrumpCoverWhenVoid(t *testing.T) {
+	level := Rank5
+	trumpSuit := SuitHeart
+	lead := []Card{
+		{Suit: SuitDiamond, Rank: RankK, Copy: 0}, {Suit: SuitDiamond, Rank: RankK, Copy: 1},
+		{Suit: SuitDiamond, Rank: RankQ, Copy: 0}, {Suit: SuitDiamond, Rank: RankQ, Copy: 1},
+		{Suit: SuitDiamond, Rank: Rank7, Copy: 0}, {Suit: SuitDiamond, Rank: Rank7, Copy: 1},
+		{Suit: SuitDiamond, Rank: Rank6, Copy: 0}, {Suit: SuitDiamond, Rank: Rank6, Copy: 1},
+	}
+	hand := []Card{
+		{Suit: SuitClub, Rank: Rank10, Copy: 0}, {Suit: SuitClub, Rank: RankJ, Copy: 0},
+		{Suit: SuitClub, Rank: RankQ, Copy: 0}, {Suit: SuitClub, Rank: RankQ, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank9, Copy: 0}, {Suit: SuitSpade, Rank: Rank9, Copy: 1}, {Suit: SuitSpade, Rank: Rank9, Copy: 2},
+		{Suit: SuitHeart, Rank: Rank3, Copy: 0}, {Suit: SuitHeart, Rank: Rank3, Copy: 1}, {Suit: SuitHeart, Rank: Rank3, Copy: 2},
+		{Suit: SuitHeart, Rank: Rank4, Copy: 0}, {Suit: SuitHeart, Rank: Rank4, Copy: 1},
+		{Suit: SuitHeart, Rank: Rank6, Copy: 0}, {Suit: SuitHeart, Rank: Rank7, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank8, Copy: 0}, {Suit: SuitHeart, Rank: Rank8, Copy: 1}, {Suit: SuitHeart, Rank: Rank8, Copy: 2}, {Suit: SuitHeart, Rank: Rank8, Copy: 3},
+		{Suit: SuitHeart, Rank: RankQ, Copy: 0}, {Suit: SuitHeart, Rank: RankQ, Copy: 1}, {Suit: SuitHeart, Rank: RankQ, Copy: 2},
+		{Suit: SuitHeart, Rank: RankK, Copy: 0}, {Suit: SuitHeart, Rank: RankA, Copy: 0},
+		{Suit: SuitDiamond, Rank: Rank2, Copy: 0}, {Suit: SuitClub, Rank: Rank2, Copy: 0}, {Suit: SuitSpade, Rank: Rank2, Copy: 0}, {Suit: SuitHeart, Rank: Rank2, Copy: 0},
+		{Suit: SuitDiamond, Rank: Rank5, Copy: 0}, {Suit: SuitDiamond, Rank: Rank5, Copy: 1}, {Suit: SuitSpade, Rank: Rank5, Copy: 0},
+		{Suit: SuitJoker, Rank: RankSmallJoker, Copy: 0}, {Suit: SuitJoker, Rank: RankBigJoker, Copy: 0},
+	}
+	player := &Player{Position: PositionNorth, Hand: append([]Card(nil), hand...)}
+	trick := NewTrick(PositionSouth, trumpSuit, level)
+	trick.AddPlay(PositionSouth, lead)
+
+	play := aiSafePlay(player, trick, trumpSuit, level)
+	if !isAllTrump(play, trumpSuit, level) {
+		t.Fatalf("aiSafePlay should use an all-trump cover when void in lead suit, got %v", play)
+	}
+	if !satisfiesTrumpCover(play, lead, trumpSuit, level) {
+		t.Fatalf("aiSafePlay should satisfy the required trump cover, got %v", play)
+	}
+	if !ValidatePlay(play, lead, hand, nil, trumpSuit, level) {
+		t.Fatalf("aiSafePlay should return a valid follow play, got %v", play)
 	}
 }
 
@@ -1765,6 +1912,36 @@ func TestMultiPairNotTractor(t *testing.T) {
 			t.Error("4 copies of same rank+suit should NOT be detected as a tractor")
 			return
 		}
+	}
+}
+
+func TestQuadLeadBeatsOrdinaryPairTractorFollow(t *testing.T) {
+	level := Rank10
+	trumpSuit := SuitHeart
+
+	lead := []Card{
+		{Suit: SuitSpade, Rank: Rank3, Copy: 0},
+		{Suit: SuitSpade, Rank: Rank3, Copy: 1},
+		{Suit: SuitSpade, Rank: Rank3, Copy: 2},
+		{Suit: SuitSpade, Rank: Rank3, Copy: 3},
+	}
+	response := []Card{
+		{Suit: SuitSpade, Rank: RankA, Copy: 0},
+		{Suit: SuitSpade, Rank: RankA, Copy: 1},
+		{Suit: SuitSpade, Rank: RankK, Copy: 0},
+		{Suit: SuitSpade, Rank: RankK, Copy: 1},
+	}
+
+	if !ValidatePlay(response, lead, response, nil, trumpSuit, level) {
+		t.Fatal("same-suit AAKK tractor should be a legal forced follow to a four-card lead")
+	}
+	leadSuit := EffectiveSuit(lead[0], trumpSuit, level)
+	if cmp := comparePlays(response, lead, lead, trumpSuit, level, leadSuit); cmp >= 0 {
+		t.Fatalf("ordinary AAKK tractor must not beat four 3s, compare=%d", cmp)
+	}
+	plays := [][]Card{lead, response}
+	if winner := DetermineTrickWinner(plays, trumpSuit, level); winner != 0 {
+		t.Fatalf("four 3s should remain the winning play, got winner index %d", winner)
 	}
 }
 

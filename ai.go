@@ -149,7 +149,18 @@ func aiSafePlay(player *Player, trick *Trick, trumpSuit Suit, level Rank) []Card
 		return result
 	}
 
-	// No lead suit cards: just play same count from hand
+	// No lead suit cards: if we are compelled to cover with trump, do so even
+	// in the fallback path so aiSafePlay remains genuinely valid.
+	if hasRequiredTrumpCover(hand, leadCards, trumpSuit, level) {
+		trumpCards := filterCards(hand, func(c Card) bool {
+			return IsTrump(c, trumpSuit, level)
+		})
+		if cover := aiRequiredTrumpCover(trumpCards, leadCards, trumpSuit, level); len(cover) > 0 {
+			return cover
+		}
+	}
+
+	// Otherwise any same-count discard is legal.
 	return hand[:needCount]
 }
 
@@ -251,7 +262,7 @@ func aiFollowSuit(player *Player, trick *Trick, leadSuit Suit, leadCards []Card,
 	if needCount == 1 {
 		aiSortByPlayCost(suitCards, trumpSuit, level, true)
 		if shouldWin {
-			if card := aiSmallestSingleThatBeats(suitCards, currentWinningPlay, trick.LeadSuit(), trumpSuit, level); len(card) > 0 {
+			if card := aiSmallestSingleThatBeats(suitCards, currentWinningPlay, leadCards, trumpSuit, level); len(card) > 0 {
 				return card
 			}
 		}
@@ -269,7 +280,7 @@ func aiFollowSuit(player *Player, trick *Trick, leadSuit Suit, leadCards []Card,
 		if len(pairs) > 0 {
 			aiSortPlaysByCost(pairs, trumpSuit, level, true)
 			if shouldWin {
-				if play := aiSmallestPlayThatBeats(pairs, currentWinningPlay, trick.LeadSuit(), trumpSuit, level); len(play) > 0 {
+				if play := aiSmallestPlayThatBeats(pairs, currentWinningPlay, leadCards, trumpSuit, level); len(play) > 0 {
 					return play
 				}
 			}
@@ -292,7 +303,7 @@ func aiFollowSuit(player *Player, trick *Trick, leadSuit Suit, leadCards []Card,
 			if len(tractors) > 0 {
 				aiSortPlaysByCost(tractors, trumpSuit, level, true)
 				if shouldWin {
-					if play := aiSmallestPlayThatBeats(tractors, currentWinningPlay, trick.LeadSuit(), trumpSuit, level); len(play) > 0 {
+					if play := aiSmallestPlayThatBeats(tractors, currentWinningPlay, leadCards, trumpSuit, level); len(play) > 0 {
 						return play
 					}
 				}
@@ -393,6 +404,12 @@ func aiKillOrDiscard(player *Player, trick *Trick, leadCards []Card, trumpSuit S
 	partnerWinning := PlayerTeam(currentWinner) == PlayerTeam(player.Position)
 	lastToAct := trick.PlayerCount() == 3
 
+	if hasRequiredTrumpCover(player.Hand, leadCards, trumpSuit, level) {
+		if cover := aiRequiredTrumpCover(trumpCards, leadCards, trumpSuit, level); len(cover) > 0 {
+			return cover
+		}
+	}
+
 	if partnerWinning {
 		return aiDiscardForTrick(player.Hand, needCount, trumpSuit, level, lastToAct)
 	}
@@ -404,6 +421,127 @@ func aiKillOrDiscard(player *Player, trick *Trick, leadCards []Card, trumpSuit S
 	}
 
 	return aiDiscardForTrick(player.Hand, needCount, trumpSuit, level, false)
+}
+
+func aiRequiredTrumpCover(trumpCards []Card, leadCards []Card, trumpSuit Suit, level Rank) []Card {
+	needCount := len(leadCards)
+	leadGroups := AnalyzePlay(leadCards, trumpSuit, level)
+	candidates := make([][]Card, 0)
+
+	if needCount == 1 {
+		for _, card := range trumpCards {
+			candidates = append(candidates, []Card{card})
+		}
+	} else {
+		for _, tractor := range aiExactLengthPlays(findTractorsInCards(trumpCards, trumpSuit, level), needCount) {
+			candidates = append(candidates, tractor)
+		}
+		for _, quad := range aiExactLengthPlays(findQuadsInCards(trumpCards, trumpSuit, level), needCount) {
+			candidates = append(candidates, quad)
+		}
+		for _, triple := range aiExactLengthPlays(findTriplesInCards(trumpCards, trumpSuit, level), needCount) {
+			candidates = append(candidates, triple)
+		}
+		for _, pairSet := range aiPairCoverCandidates(trumpCards, leadCards, trumpSuit, level) {
+			candidates = append(candidates, pairSet)
+		}
+		if matched := aiMatchStructure(trumpCards, leadGroups, trumpSuit, level); len(matched) == needCount {
+			candidates = append(candidates, matched)
+		}
+	}
+
+	aiSortPlaysByCost(candidates, trumpSuit, level, true)
+	for _, candidate := range candidates {
+		if len(candidate) == needCount && satisfiesTrumpCover(candidate, leadCards, trumpSuit, level) {
+			return candidate
+		}
+	}
+	return nil
+}
+
+func aiPairCoverCandidates(cards []Card, leadCards []Card, trumpSuit Suit, level Rank) [][]Card {
+	needCount := len(leadCards)
+	need := leadObligationStats(AnalyzePlay(leadCards, trumpSuit, level))
+	neededPairs := need.pairUnits - need.quads*2 - need.triples
+	if neededPairs <= 0 {
+		return nil
+	}
+	pairs := findPairsInCards(cards, trumpSuit, level)
+	if len(pairs) < neededPairs {
+		return nil
+	}
+	aiSortPlaysByCost(pairs, trumpSuit, level, true)
+
+	type pairKey struct {
+		suit Suit
+		rank Rank
+	}
+
+	var candidates [][]Card
+	var selected []Card
+	usedKeys := make(map[pairKey]bool)
+	const maxPairCoverCandidates = 64
+
+	var search func(start int, pairCount int)
+	search = func(start int, pairCount int) {
+		if len(candidates) >= maxPairCoverCandidates {
+			return
+		}
+		if pairCount == neededPairs {
+			candidate := append([]Card(nil), selected...)
+			remaining := removeCards(cards, candidate)
+			aiSortByPlayCost(remaining, trumpSuit, level, true)
+			for _, card := range remaining {
+				if len(candidate) >= needCount {
+					break
+				}
+				candidate = append(candidate, card)
+			}
+			if len(candidate) == needCount {
+				candidates = append(candidates, candidate)
+			}
+			return
+		}
+		for i := start; i < len(pairs); i++ {
+			if len(pairs[i]) < 2 {
+				continue
+			}
+			key := pairKey{suit: pairs[i][0].Suit, rank: pairs[i][0].Rank}
+			if usedKeys[key] {
+				continue
+			}
+			usedKeys[key] = true
+			selected = append(selected, pairs[i]...)
+			search(i+1, pairCount+1)
+			selected = selected[:len(selected)-len(pairs[i])]
+			delete(usedKeys, key)
+		}
+	}
+
+	search(0, 0)
+	return candidates
+}
+
+func aiCompareCardsForCostTie(a, b Card, trumpSuit Suit, level Rank) int {
+	if a.Suit != b.Suit {
+		if DisplaySuitOrder(a.Suit) < DisplaySuitOrder(b.Suit) {
+			return -1
+		}
+		return 1
+	}
+	if a.Rank != b.Rank {
+		if a.Rank < b.Rank {
+			return -1
+		}
+		return 1
+	}
+	if a.Copy < b.Copy {
+		return -1
+	}
+	if a.Copy > b.Copy {
+		return 1
+	}
+	return 0
 }
 
 // aiFormKill tries to form a valid kill play from trump cards
@@ -510,18 +648,22 @@ func aiCurrentOrderedPlays(trick *Trick) ([]PlayerPosition, [][]Card) {
 	return positions, plays
 }
 
-func aiSmallestSingleThatBeats(cards []Card, currentWinning []Card, leadSuit Suit, trumpSuit Suit, level Rank) []Card {
+func aiSmallestSingleThatBeats(cards []Card, currentWinning []Card, leadCards []Card, trumpSuit Suit, level Rank) []Card {
 	candidates := make([][]Card, 0, len(cards))
 	for _, card := range cards {
 		candidates = append(candidates, []Card{card})
 	}
-	return aiSmallestPlayThatBeats(candidates, currentWinning, leadSuit, trumpSuit, level)
+	return aiSmallestPlayThatBeats(candidates, currentWinning, leadCards, trumpSuit, level)
 }
 
-func aiSmallestPlayThatBeats(candidates [][]Card, currentWinning []Card, leadSuit Suit, trumpSuit Suit, level Rank) []Card {
+func aiSmallestPlayThatBeats(candidates [][]Card, currentWinning []Card, leadCards []Card, trumpSuit Suit, level Rank) []Card {
+	if len(leadCards) == 0 {
+		return nil
+	}
+	leadSuit := EffectiveSuit(leadCards[0], trumpSuit, level)
 	aiSortPlaysByCost(candidates, trumpSuit, level, true)
 	for _, candidate := range candidates {
-		if len(candidate) == len(currentWinning) && comparePlays(candidate, currentWinning, trumpSuit, level, leadSuit) > 0 {
+		if len(candidate) == len(currentWinning) && comparePlays(candidate, currentWinning, leadCards, trumpSuit, level, leadSuit) > 0 {
 			return candidate
 		}
 	}
@@ -557,7 +699,7 @@ func aiSmallestKill(trumpCards []Card, trick *Trick, leadCards []Card, trumpSuit
 		}
 	}
 
-	return aiSmallestPlayThatBeats(candidates, currentWinning, trick.LeadSuit(), trumpSuit, level)
+	return aiSmallestPlayThatBeats(candidates, currentWinning, leadCards, trumpSuit, level)
 }
 
 func aiExactLengthPlays(plays [][]Card, length int) [][]Card {
@@ -622,6 +764,9 @@ func aiSortByPlayCost(cards []Card, trumpSuit Suit, level Rank, lowFirst bool) {
 	sort.Slice(cards, func(i, j int) bool {
 		left := aiCardCost(cards[i], trumpSuit, level)
 		right := aiCardCost(cards[j], trumpSuit, level)
+		if left == right {
+			return aiCompareCardsForCostTie(cards[i], cards[j], trumpSuit, level) < 0
+		}
 		if lowFirst {
 			return left < right
 		}
@@ -633,11 +778,33 @@ func aiSortPlaysByCost(plays [][]Card, trumpSuit Suit, level Rank, lowFirst bool
 	sort.Slice(plays, func(i, j int) bool {
 		left := aiPlayCost(plays[i], trumpSuit, level)
 		right := aiPlayCost(plays[j], trumpSuit, level)
+		if left == right {
+			return aiComparePlayForCostTie(plays[i], plays[j], trumpSuit, level) < 0
+		}
 		if lowFirst {
 			return left < right
 		}
 		return left > right
 	})
+}
+
+func aiComparePlayForCostTie(a, b []Card, trumpSuit Suit, level Rank) int {
+	ac := append([]Card(nil), a...)
+	bc := append([]Card(nil), b...)
+	aiSortByPlayCost(ac, trumpSuit, level, true)
+	aiSortByPlayCost(bc, trumpSuit, level, true)
+	if len(ac) != len(bc) {
+		if len(ac) < len(bc) {
+			return -1
+		}
+		return 1
+	}
+	for i := range ac {
+		if cmp := aiCompareCardsForCostTie(ac[i], bc[i], trumpSuit, level); cmp != 0 {
+			return cmp
+		}
+	}
+	return 0
 }
 
 func aiSortPlaysForPoints(plays [][]Card, trumpSuit Suit, level Rank) {
@@ -926,19 +1093,15 @@ func findTractorsInCards(cards []Card, trumpSuit Suit, level Rank) [][]Card {
 		return nil
 	}
 
-	// Get pair ranks grouped by effective suit
-	type suitRank struct {
-		suit Suit
-		rank Rank
-	}
+	// Tractors must stay within the same actual suit, even inside trump.
 	pairRanksBySuit := make(map[Suit][]Rank)
 	for _, p := range pairs {
-		s := EffectiveSuit(p[0], trumpSuit, level)
+		s := p[0].Suit
 		pairRanksBySuit[s] = append(pairRanksBySuit[s], p[0].Rank)
 	}
 
 	var tractors [][]Card
-	for _, ranks := range pairRanksBySuit {
+	for suit, ranks := range pairRanksBySuit {
 		sortRanks(ranks, trumpSuit, level)
 
 		// Find consecutive ranks
@@ -948,25 +1111,25 @@ func findTractorsInCards(cards []Card, trumpSuit Suit, level Rank) [][]Card {
 				current = append(current, ranks[i])
 			} else {
 				if len(current) >= 2 {
-					tractors = append(tractors, buildTractor(current, cards, trumpSuit, level))
+					tractors = append(tractors, buildTractor(current, cards, suit))
 				}
 				current = []Rank{ranks[i]}
 			}
 		}
 		if len(current) >= 2 {
-			tractors = append(tractors, buildTractor(current, cards, trumpSuit, level))
+			tractors = append(tractors, buildTractor(current, cards, suit))
 		}
 	}
 
 	return tractors
 }
 
-func buildTractor(ranks []Rank, cards []Card, trumpSuit Suit, level Rank) []Card {
+func buildTractor(ranks []Rank, cards []Card, actualSuit Suit) []Card {
 	var result []Card
 	for _, r := range ranks {
 		count := 0
 		for _, c := range cards {
-			if c.Rank == r && EffectiveSuit(c, trumpSuit, level) == EffectiveSuit(cards[0], trumpSuit, level) && count < 2 {
+			if c.Rank == r && c.Suit == actualSuit && count < 2 {
 				result = append(result, c)
 				count++
 			}
