@@ -149,18 +149,7 @@ func aiSafePlay(player *Player, trick *Trick, trumpSuit Suit, level Rank) []Card
 		return result
 	}
 
-	// No lead suit cards: if we are compelled to cover with trump, do so even
-	// in the fallback path so aiSafePlay remains genuinely valid.
-	if hasRequiredTrumpCover(hand, leadCards, trumpSuit, level) {
-		trumpCards := filterCards(hand, func(c Card) bool {
-			return IsTrump(c, trumpSuit, level)
-		})
-		if cover := aiRequiredTrumpCover(trumpCards, leadCards, trumpSuit, level); len(cover) > 0 {
-			return cover
-		}
-	}
-
-	// Otherwise any same-count discard is legal.
+	// No lead suit cards: any same-count discard is legal.
 	return hand[:needCount]
 }
 
@@ -403,12 +392,6 @@ func aiKillOrDiscard(player *Player, trick *Trick, leadCards []Card, trumpSuit S
 	currentWinner := aiCurrentWinner(trick, trumpSuit, level)
 	partnerWinning := PlayerTeam(currentWinner) == PlayerTeam(player.Position)
 	lastToAct := trick.PlayerCount() == 3
-
-	if hasRequiredTrumpCover(player.Hand, leadCards, trumpSuit, level) {
-		if cover := aiRequiredTrumpCover(trumpCards, leadCards, trumpSuit, level); len(cover) > 0 {
-			return cover
-		}
-	}
 
 	if partnerWinning {
 		return aiDiscardForTrick(player.Hand, needCount, trumpSuit, level, lastToAct)

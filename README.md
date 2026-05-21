@@ -71,7 +71,7 @@ A > K > Q > J > 9 > 8 > 7 > 6 > 5 > 4 > 3
 - 四副牌规则：每人 52 张手牌，8 张底牌。
 - 发牌中可亮主、反主，支持单张/对子/三张/四张级牌和对王无主。
 - 图片、字体、花色图标和程序图标已内嵌，可直接复制 exe 到其他 Windows 64 位电脑运行。
-- 发布版本使用 beta 命名，例如 `v2026.05.21.5-beta`。
+- 发布版本使用 beta 命名，例如 `v2026.05.22.1-beta`。
 
 ## 编译与运行
 
@@ -100,18 +100,18 @@ make release
 或直接运行：
 
 ```bash
-build.bat v2026.05.21.5-beta
+build.bat v2026.05.22.1-beta
 ```
 
 ### 版本号规则
 
-Beta 发布版本使用 `vYYYY.MM.DD.N-beta` 格式，例如 `v2026.05.21.5-beta`。
+Beta 发布版本使用 `vYYYY.MM.DD.N-beta` 格式，例如 `v2026.05.22.1-beta`。
 其中 `N` 表示当天第几次正式发布；同一天再次发布时递增为 `.2`、`.3`。
 Windows 发布产物命名保持一致：
 
 ```text
-upgrade_v2026.05.21.5-beta_win64.exe
-upgrade_v2026.05.21.5-beta_win64.zip
+upgrade_v2026.05.22.1-beta_win64.exe
+upgrade_v2026.05.22.1-beta_win64.zip
 ```
 
 ### 运行

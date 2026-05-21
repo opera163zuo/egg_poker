@@ -625,37 +625,15 @@ func validateFollowing(played []Card, lead []Card, hand []Card, trumpSuit Suit, 
 		}
 	}
 
-	leadGroups := AnalyzePlay(lead, trumpSuit, level)
-
 	if leadSuitInHand > 0 {
+		leadGroups := AnalyzePlay(lead, trumpSuit, level)
 		if leadSuitInHand > len(lead) && !validateForcedFollowStructure(leadGroups, playedLeadSuitCards, leadSuitCards, trumpSuit, level) {
 			return false
 		}
-
-		return true
 	}
 
-	// But if playing trump (毙牌), must meet minimum tractor and pair counts
-	// No lead suit cards: if a valid trump cover is available, it must be used.
-	allTrump := true
-	for _, c := range played {
-		if !IsTrump(c, trumpSuit, level) {
-			allTrump = false
-			break
-		}
-	}
-
-	if allTrump {
-		// 毙牌: tractor and pair counts must meet or exceed lead's
-		if satisfiesTrumpCover(played, lead, trumpSuit, level) {
-			return true
-		}
-		return !hasRequiredTrumpCover(hand, lead, trumpSuit, level)
-	}
-	if hasRequiredTrumpCover(hand, lead, trumpSuit, level) {
-		return false
-	}
-
+	// No lead suit cards: any same-count play is legal. Whether an all-trump
+	// play can win is handled by comparePlays, not by legality validation.
 	return true
 }
 

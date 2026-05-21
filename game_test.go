@@ -1734,7 +1734,7 @@ func TestValidateFollowingRequiresLargestAvailableTractor(t *testing.T) {
 	}
 }
 
-func TestValidateFollowingRequiresAvailableTrumpCoverWhenVoid(t *testing.T) {
+func TestValidateFollowingAllowsDiscardWhenVoidEvenWithTrumpCover(t *testing.T) {
 	level := Rank10
 	trumpSuit := SuitHeart
 	lead := []Card{
@@ -1766,15 +1766,38 @@ func TestValidateFollowingRequiresAvailableTrumpCoverWhenVoid(t *testing.T) {
 		{Suit: SuitHeart, Rank: Rank8, Copy: 1},
 	}
 
-	if ValidatePlay(discard, lead, hand, nil, trumpSuit, level) {
-		t.Fatal("expected discard to be invalid when a matching trump cover is available")
+	if !ValidatePlay(discard, lead, hand, nil, trumpSuit, level) {
+		t.Fatal("expected off-suit discard to be legal when void in the lead suit")
 	}
 	if !ValidatePlay(trumpCover, lead, hand, nil, trumpSuit, level) {
-		t.Fatal("expected matching trump tractor cover to be valid")
+		t.Fatal("expected matching trump tractor cover to also be legal")
 	}
 }
 
-func TestAISafePlayUsesRequiredTrumpCoverWhenVoid(t *testing.T) {
+func TestValidateFollowingAllowsScreenshotClub10PairDiscardWhenVoid(t *testing.T) {
+	level := Rank6
+	trumpSuit := SuitHeart
+	lead := []Card{
+		{Suit: SuitDiamond, Rank: Rank10, Copy: 0},
+		{Suit: SuitDiamond, Rank: Rank10, Copy: 1},
+	}
+	hand := []Card{
+		{Suit: SuitClub, Rank: Rank10, Copy: 0},
+		{Suit: SuitClub, Rank: Rank10, Copy: 1},
+		{Suit: SuitHeart, Rank: Rank4, Copy: 0},
+		{Suit: SuitHeart, Rank: Rank4, Copy: 1},
+	}
+	played := []Card{
+		{Suit: SuitClub, Rank: Rank10, Copy: 0},
+		{Suit: SuitClub, Rank: Rank10, Copy: 1},
+	}
+
+	if !ValidatePlay(played, lead, hand, nil, trumpSuit, level) {
+		t.Fatal("expected club 10 pair discard to be legal when void in diamonds")
+	}
+}
+
+func TestAISafePlayMayDiscardWhenVoidEvenWithTrumpCover(t *testing.T) {
 	level := Rank5
 	trumpSuit := SuitHeart
 	lead := []Card{
@@ -1802,12 +1825,6 @@ func TestAISafePlayUsesRequiredTrumpCoverWhenVoid(t *testing.T) {
 	trick.AddPlay(PositionSouth, lead)
 
 	play := aiSafePlay(player, trick, trumpSuit, level)
-	if !isAllTrump(play, trumpSuit, level) {
-		t.Fatalf("aiSafePlay should use an all-trump cover when void in lead suit, got %v", play)
-	}
-	if !satisfiesTrumpCover(play, lead, trumpSuit, level) {
-		t.Fatalf("aiSafePlay should satisfy the required trump cover, got %v", play)
-	}
 	if !ValidatePlay(play, lead, hand, nil, trumpSuit, level) {
 		t.Fatalf("aiSafePlay should return a valid follow play, got %v", play)
 	}

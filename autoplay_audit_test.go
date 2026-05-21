@@ -158,15 +158,6 @@ func auditPlayEvent(e playAuditEvent) []string {
 		}
 		return issues
 	}
-	if isAllTrump(e.Played, e.TrumpSuit, e.Level) {
-		if !satisfiesTrumpCover(e.Played, e.LeadCards, e.TrumpSuit, e.Level) && hasRequiredTrumpCover(e.HandBefore, e.LeadCards, e.TrumpSuit, e.Level) {
-			issues = append(issues, "failed-required-trump-cover-shape")
-		}
-		return issues
-	}
-	if hasRequiredTrumpCover(e.HandBefore, e.LeadCards, e.TrumpSuit, e.Level) {
-		issues = append(issues, "missed-required-trump-cover")
-	}
 	return issues
 }
 
