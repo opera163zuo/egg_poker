@@ -1,4 +1,4 @@
-module github.com/smallnest/upgrade_poker
+module github.com/opera163zuo/egg_poker
 
 go 1.26
 

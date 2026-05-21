@@ -6,15 +6,15 @@ import (
 	"sort"
 )
 
-// Suit represents a card suit
+// Suit represents a card suit.
 type Suit int
 
 const (
-	SuitSpade   Suit = iota // 黑桃
-	SuitHeart               // 红心
-	SuitDiamond             // 方块
-	SuitClub                // 梅花
-	SuitJoker               // 王
+	SuitSpade Suit = iota
+	SuitHeart
+	SuitDiamond
+	SuitClub
+	SuitJoker
 )
 
 var suitSymbols = map[Suit]string{
@@ -47,7 +47,7 @@ func (s Suit) Symbol() string {
 	return "?"
 }
 
-// Rank represents a card rank (3 through A)
+// Rank represents a card rank.
 type Rank int
 
 const (
@@ -64,9 +64,9 @@ const (
 	RankQ  Rank = 12
 	RankK  Rank = 13
 	RankA  Rank = 14
-	// Game won sentinel (after completing level 2)
+
 	RankGameWon Rank = 100
-	// Joker ranks
+
 	RankSmallJoker Rank = 15
 	RankBigJoker   Rank = 16
 )
@@ -96,11 +96,12 @@ func (r Rank) String() string {
 	return fmt.Sprintf("Rank(%d)", int(r))
 }
 
-// Card represents a single card
+// Card represents a single physical card. Copy is 0-1 in Guandan's two-deck
+// game and lets two otherwise identical cards remain distinguishable.
 type Card struct {
 	Suit Suit
 	Rank Rank
-	Copy int // 0-3 for four-deck distinction
+	Copy int
 }
 
 func (c Card) String() string {
@@ -110,7 +111,6 @@ func (c Card) String() string {
 	return c.Suit.Symbol() + c.Rank.String()
 }
 
-// FullName returns a descriptive name for the card
 func (c Card) FullName() string {
 	if c.Suit == SuitJoker {
 		return c.Rank.String()
@@ -118,199 +118,142 @@ func (c Card) FullName() string {
 	return c.Suit.String() + c.Rank.String()
 }
 
-// IsJoker returns true if the card is a joker
 func (c Card) IsJoker() bool {
 	return c.Suit == SuitJoker
 }
 
-// Points returns the point value of the card
+// Points is kept for UI/test compatibility. Guandan does not use score cards.
 func (c Card) Points() int {
-	switch c.Rank {
-	case Rank5:
-		return 5
-	case Rank10, RankK:
-		return 10
-	default:
-		return 0
-	}
+	return 0
 }
 
-// NewDeck creates a full four-deck set (216 cards)
+// NewDeck creates the two standard decks used by Guandan: 108 cards total.
 func NewDeck() []Card {
-	deck := make([]Card, 0, 216)
+	deck := make([]Card, 0, 108)
 	suits := []Suit{SuitSpade, SuitHeart, SuitDiamond, SuitClub}
 	ranks := []Rank{Rank2, Rank3, Rank4, Rank5, Rank6, Rank7, Rank8, Rank9, Rank10, RankJ, RankQ, RankK, RankA}
 
-	for copy := 0; copy < 4; copy++ {
+	for copyID := 0; copyID < 2; copyID++ {
 		for _, suit := range suits {
 			for _, rank := range ranks {
-				deck = append(deck, Card{Suit: suit, Rank: rank, Copy: copy})
+				deck = append(deck, Card{Suit: suit, Rank: rank, Copy: copyID})
 			}
 		}
-		// Jokers
-		deck = append(deck, Card{Suit: SuitJoker, Rank: RankSmallJoker, Copy: copy})
-		deck = append(deck, Card{Suit: SuitJoker, Rank: RankBigJoker, Copy: copy})
+		deck = append(deck, Card{Suit: SuitJoker, Rank: RankSmallJoker, Copy: copyID})
+		deck = append(deck, Card{Suit: SuitJoker, Rank: RankBigJoker, Copy: copyID})
 	}
 
 	return deck
 }
 
-// Shuffle randomizes the deck
 func ShuffleDeck(deck []Card, rng *rand.Rand) {
 	rng.Shuffle(len(deck), func(i, j int) {
 		deck[i], deck[j] = deck[j], deck[i]
 	})
 }
 
-// SortCards sorts cards by suit then rank (for display)
-func SortCards(cards []Card, trumpSuit Suit, level Rank) {
-	sort.Slice(cards, func(i, j int) bool {
-		return CompareForSort(cards[i], cards[j], trumpSuit, level) < 0
+func SortCards(cards []Card, _ Suit, level Rank) {
+	sort.SliceStable(cards, func(i, j int) bool {
+		return CompareForSort(cards[i], cards[j], SuitHeart, level) < 0
 	})
 }
 
-// CompareForSort compares two cards for sorting purposes
-// Returns -1 if a < b, 0 if equal, 1 if a > b
-// Sort order: non-trump suits grouped in 方块→梅花→红桃→黑桃 order,
-// then trump suit/jokers last (rightmost).
-// Within each group, sorted by rank ascending so the biggest card appears on the right.
-func CompareForSort(a, b Card, trumpSuit Suit, level Rank) int {
-	aIsTrump := IsTrump(a, trumpSuit, level)
-	bIsTrump := IsTrump(b, trumpSuit, level)
-
-	// Non-trump before trump
-	if !aIsTrump && bIsTrump {
-		return -1
-	}
-	if aIsTrump && !bIsTrump {
-		return 1
-	}
-
-	// Both trump: compare by trump order (lower order shown first, higher order shown later)
-	aOrder := TrumpOrder(a, trumpSuit, level)
-	bOrder := TrumpOrder(b, trumpSuit, level)
-	if aOrder != bOrder {
-		if aOrder < bOrder {
+// CompareForSort orders cards by suit group and then by Guandan strength. The
+// red-heart level cards (wildcards) are kept at the far right of the heart row.
+func CompareForSort(a, b Card, _ Suit, level Rank) int {
+	aGroup := displayGroupOrder(a, level)
+	bGroup := displayGroupOrder(b, level)
+	if aGroup != bGroup {
+		if aGroup < bGroup {
 			return -1
 		}
 		return 1
 	}
 
-	// Same trump order, compare by suit for non-jokers
+	aStrength := CardRankStrength(a, level)
+	bStrength := CardRankStrength(b, level)
+	if aStrength != bStrength {
+		if aStrength < bStrength {
+			return -1
+		}
+		return 1
+	}
+
 	if a.Suit != b.Suit {
-		// Trump suit last among same-order cards
-		if a.Suit == trumpSuit {
-			return 1
-		}
-		if b.Suit == trumpSuit {
-			return -1
-		}
-		// Use display suit order: Diamond→Club→Heart→Spade
-		aDisp := DisplaySuitOrder(a.Suit)
-		bDisp := DisplaySuitOrder(b.Suit)
-		if aDisp < bDisp {
+		if DisplaySuitOrder(a.Suit) < DisplaySuitOrder(b.Suit) {
 			return -1
 		}
 		return 1
 	}
-
-	// Same suit and order, compare by rank ascending
-	if a.Rank != b.Rank {
-		if a.Rank < b.Rank {
+	if a.Copy != b.Copy {
+		if a.Copy < b.Copy {
 			return -1
 		}
 		return 1
 	}
-
 	return 0
 }
 
-// DisplaySuitOrder returns the display order index for a suit.
-// Display order (left to right): 方块→梅花→红桃→黑桃
-// The larger the index, the further right the suit appears.
+func displayGroupOrder(card Card, level Rank) int {
+	if card.IsJoker() {
+		return 5
+	}
+	if IsWildCard(card, level) {
+		return 4
+	}
+	return DisplaySuitOrder(card.Suit)
+}
+
 func DisplaySuitOrder(s Suit) int {
 	switch s {
 	case SuitDiamond:
 		return 0
 	case SuitClub:
 		return 1
-	case SuitHeart:
-		return 2
 	case SuitSpade:
+		return 2
+	case SuitHeart:
 		return 3
 	case SuitJoker:
-		return 4
+		return 5
 	default:
-		return 4
+		return 6
 	}
 }
 
-// NonTrumpDisplayOrder returns the display order indices for non-trump suits
-// in the fixed order 方块→梅花→红桃→黑桃, excluding the trump suit.
 func NonTrumpDisplayOrder(trumpSuit Suit) []Suit {
-	order := []Suit{SuitDiamond, SuitClub, SuitHeart, SuitSpade}
-	result := make([]Suit, 0, 4)
-	for _, s := range order {
-		if s != trumpSuit {
-			result = append(result, s)
+	order := []Suit{SuitDiamond, SuitClub, SuitSpade, SuitHeart}
+	result := make([]Suit, 0, len(order))
+	for _, suit := range order {
+		if suit != trumpSuit {
+			result = append(result, suit)
 		}
 	}
 	return result
 }
 
-// GroupBySuit groups cards by effective suit for display
-// Trump cards (level rank, trump suit cards, jokers) are grouped under trumpSuit
 func GroupBySuit(cards []Card, trumpSuit Suit, level Rank) map[Suit][]Card {
 	groups := make(map[Suit][]Card)
 	for _, c := range cards {
-		s := EffectiveSuit(c, trumpSuit, level)
-		groups[s] = append(groups[s], c)
+		groups[EffectiveSuit(c, trumpSuit, level)] = append(groups[EffectiveSuit(c, trumpSuit, level)], c)
 	}
-	// Sort each group
 	for suit := range groups {
 		SortCards(groups[suit], trumpSuit, level)
 	}
 	return groups
 }
 
-// RankLevel converts an integer level to a Rank.
-// Supported level progression is 3-A. 2 is a permanent trump, not a level.
 func RankLevel(level int) Rank {
-	if level >= int(Rank3) && level <= int(RankA) {
+	if level >= int(Rank2) && level <= int(RankA) {
 		return Rank(level)
 	}
-	return Rank3
+	return Rank2
 }
 
-// LevelFromRank converts a Rank to a level number for game progression
 func LevelFromRank(r Rank) int {
 	switch r {
-	case Rank2:
-		return 2
-	case Rank3:
-		return 3
-	case Rank4:
-		return 4
-	case Rank5:
-		return 5
-	case Rank6:
-		return 6
-	case Rank7:
-		return 7
-	case Rank8:
-		return 8
-	case Rank9:
-		return 9
-	case Rank10:
-		return 10
-	case RankJ:
-		return 11
-	case RankQ:
-		return 12
-	case RankK:
-		return 13
-	case RankA:
-		return 14
+	case Rank2, Rank3, Rank4, Rank5, Rank6, Rank7, Rank8, Rank9, Rank10, RankJ, RankQ, RankK, RankA:
+		return int(r)
 	case RankSmallJoker:
 		return 15
 	case RankBigJoker:
@@ -320,8 +263,6 @@ func LevelFromRank(r Rank) int {
 	}
 }
 
-// NextLevel returns the next level rank after the given one.
-// Level progression: 3,4,5,6,7,8,9,10,J,Q,K,A,then game won.
 func NextLevel(current Rank) Rank {
 	switch current {
 	case RankGameWon:
@@ -329,14 +270,13 @@ func NextLevel(current Rank) Rank {
 	case RankA:
 		return RankGameWon
 	default:
-		if current >= Rank3 && current < RankA {
+		if current >= Rank2 && current < RankA {
 			return current + 1
 		}
-		return Rank3
+		return Rank2
 	}
 }
 
-// LevelDisplayName returns the display name for a level
 func LevelDisplayName(level Rank) string {
 	if level >= RankGameWon {
 		return "已通关"

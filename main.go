@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	guipkg "github.com/smallnest/upgrade_poker/ui/gui"
+	guipkg "github.com/opera163zuo/egg_poker/ui/gui"
 )
 
 var Version = "dev"
@@ -18,7 +18,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("upgrade_poker %s\n", Version)
+		fmt.Printf("egg_poker %s\n", Version)
 		os.Exit(0)
 	}
 

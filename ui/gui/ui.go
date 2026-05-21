@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	baseui "github.com/smallnest/upgrade_poker/ui"
+	baseui "github.com/opera163zuo/egg_poker/ui"
 )
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -45,7 +45,7 @@ func (g *GUI) Init() error {
 	// 窗口初始大小：设计尺寸 * 2（1280×960），适配常见 100%~200% 缩放
 	ebiten.SetWindowSize(RefWidth*2, RefHeight*2)
 	// 通知 Ebitengine 我们需要高 DPI 渲染
-	ebiten.SetWindowTitle("升级（拖拉机）")
+	ebiten.SetWindowTitle("掼蛋")
 	if icons, err := LoadWindowIcons(); err == nil {
 		ebiten.SetWindowIcon(icons)
 	}

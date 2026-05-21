@@ -1,119 +1,93 @@
 package main
 
-// Trick represents one round of play (4 players each playing cards)
+// Trick represents the current Guandan table round. Players may pass, and the
+// round ends when every active opponent has passed after the best play.
 type Trick struct {
 	LeadPlayer PlayerPosition
 	Plays      map[PlayerPosition][]Card
-	Order      []PlayerPosition // order of play
-	trumpSuit  Suit
-	level      Rank
+	Order      []PlayerPosition
+	Passes     map[PlayerPosition]bool
+
+	level Rank
+
+	BestPlayer PlayerPosition
+	BestPlay   []Card
 }
 
-func NewTrick(leadPlayer PlayerPosition, trumpSuit Suit, level Rank) *Trick {
+func NewTrick(leadPlayer PlayerPosition, _ Suit, level Rank) *Trick {
 	return &Trick{
 		LeadPlayer: leadPlayer,
 		Plays:      make(map[PlayerPosition][]Card),
-		Order:      []PlayerPosition{leadPlayer},
-		trumpSuit:  trumpSuit,
+		Passes:     make(map[PlayerPosition]bool),
+		Order:      []PlayerPosition{},
 		level:      level,
+		BestPlayer: leadPlayer,
 	}
 }
 
-// AddPlay adds a player's play to the trick
 func (t *Trick) AddPlay(player PlayerPosition, cards []Card) {
-	t.Plays[player] = cards
-	if len(t.Order) == 0 || t.Order[len(t.Order)-1] != player {
-		t.Order = append(t.Order, player)
+	t.Order = append(t.Order, player)
+	if len(cards) == 0 {
+		t.Passes[player] = true
+		return
+	}
+	copied := append([]Card(nil), cards...)
+	t.Plays[player] = copied
+	t.Passes[player] = false
+	if len(t.BestPlay) == 0 || GuandanCanBeat(copied, t.BestPlay, t.level) {
+		t.BestPlay = copied
+		t.BestPlayer = player
 	}
 }
 
-// IsComplete checks if all 4 players have played
+func (t *Trick) AddPass(player PlayerPosition) {
+	t.AddPlay(player, nil)
+}
+
 func (t *Trick) IsComplete() bool {
-	return len(t.Plays) == 4
+	return false
 }
 
-// Winner determines the winner of the trick
 func (t *Trick) Winner() PlayerPosition {
-	if !t.IsComplete() {
-		return t.LeadPlayer
-	}
-
-	plays := make([][]Card, 4)
-	for i, pos := range t.Order {
-		plays[i] = t.Plays[pos]
-	}
-
-	winnerIdx := DetermineTrickWinner(plays, t.trumpSuit, t.level)
-	return t.Order[winnerIdx]
+	return t.BestPlayer
 }
 
-// Points calculates total points in the trick
 func (t *Trick) Points() int {
-	total := 0
-	for _, cards := range t.Plays {
-		for _, card := range cards {
-			total += card.Points()
-		}
-	}
-	return total
+	return 0
 }
 
-// LeadSuit returns the effective suit of the lead play
 func (t *Trick) LeadSuit() Suit {
-	if len(t.Plays) == 0 {
-		return SuitSpade
-	}
-	leadCards := t.Plays[t.LeadPlayer]
-	if len(leadCards) == 0 {
-		return SuitSpade
-	}
-	return EffectiveSuit(leadCards[0], t.trumpSuit, t.level)
+	return SuitJoker
 }
 
-// LeadCards returns the lead play's cards
 func (t *Trick) LeadCards() []Card {
-	return t.Plays[t.LeadPlayer]
+	return append([]Card(nil), t.BestPlay...)
 }
 
-// NextPlayer returns the next player who should play
 func (t *Trick) NextPlayer() PlayerPosition {
 	if len(t.Order) == 0 {
 		return t.LeadPlayer
 	}
-	lastPlayer := t.Order[len(t.Order)-1]
-	return lastPlayer.Next()
+	return t.Order[len(t.Order)-1].Next()
 }
 
-// CurrentPlayerCount returns how many players have played so far
 func (t *Trick) PlayerCount() int {
-	return len(t.Plays)
+	return len(t.Order)
 }
 
-// IsKillTrick checks if any player killed (毙) the lead
 func (t *Trick) IsKillTrick() bool {
-	leadCards := t.LeadCards()
-	if len(leadCards) == 0 {
-		return false
-	}
-
-	for _, cards := range t.Plays {
-		if IsKillPlay(cards, leadCards, t.trumpSuit, t.level) {
-			return true
-		}
-	}
 	return false
 }
 
-// DisplayTrick returns a formatted string showing the trick
 func (t *Trick) DisplayTrick() string {
 	result := ""
 	for _, pos := range t.Order {
 		cards := t.Plays[pos]
-		cardStr := ""
-		for _, c := range cards {
-			cardStr += c.String() + " "
+		if len(cards) == 0 {
+			result += formatPosition(pos) + ": 过\n"
+			continue
 		}
-		result += formatPosition(pos) + ": " + cardStr + "\n"
+		result += formatPosition(pos) + ": " + cardsToString(cards) + "\n"
 	}
 	return result
 }

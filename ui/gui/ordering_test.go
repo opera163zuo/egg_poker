@@ -3,7 +3,7 @@ package gui
 import (
 	"testing"
 
-	baseui "github.com/smallnest/upgrade_poker/ui"
+	baseui "github.com/opera163zuo/egg_poker/ui"
 )
 
 func TestSuitRowOrderTrumpLast(t *testing.T) {

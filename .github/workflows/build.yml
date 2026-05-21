@@ -42,16 +42,16 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          go build -ldflags="-s -w -X main.Version=${env:VERSION}" -o "dist/upgrade_${env:VERSION}_win64.exe" .
-          Compress-Archive -LiteralPath "dist/upgrade_${env:VERSION}_win64.exe" -DestinationPath "dist/upgrade_${env:VERSION}_win64.zip" -Force
+          go build -ldflags="-s -w -X main.Version=${env:VERSION}" -o "dist/egg_poker_${env:VERSION}_win64.exe" .
+          Compress-Archive -LiteralPath "dist/egg_poker_${env:VERSION}_win64.exe" -DestinationPath "dist/egg_poker_${env:VERSION}_win64.zip" -Force
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v7
         with:
-          name: upgrade-${{ env.VERSION }}-win64
+          name: egg-poker-${{ env.VERSION }}-win64
           path: |
-            dist/upgrade_${{ env.VERSION }}_win64.exe
-            dist/upgrade_${{ env.VERSION }}_win64.zip
+            dist/egg_poker_${{ env.VERSION }}_win64.exe
+            dist/egg_poker_${{ env.VERSION }}_win64.zip
           if-no-files-found: error
 
   linux:
@@ -100,15 +100,15 @@ jobs:
       - name: Build Linux binary
         run: |
           mkdir -p dist
-          go build -ldflags="-s -w -X main.Version=${VERSION}" -o "dist/upgrade_${VERSION}_linux64" .
-          chmod +x "dist/upgrade_${VERSION}_linux64"
-          tar -C dist -czf "dist/upgrade_${VERSION}_linux64.tar.gz" "upgrade_${VERSION}_linux64"
+          go build -ldflags="-s -w -X main.Version=${VERSION}" -o "dist/egg_poker_${VERSION}_linux64" .
+          chmod +x "dist/egg_poker_${VERSION}_linux64"
+          tar -C dist -czf "dist/egg_poker_${VERSION}_linux64.tar.gz" "egg_poker_${VERSION}_linux64"
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v7
         with:
-          name: upgrade-${{ env.VERSION }}-linux64
+          name: egg-poker-${{ env.VERSION }}-linux64
           path: |
-            dist/upgrade_${{ env.VERSION }}_linux64
-            dist/upgrade_${{ env.VERSION }}_linux64.tar.gz
+            dist/egg_poker_${{ env.VERSION }}_linux64
+            dist/egg_poker_${{ env.VERSION }}_linux64.tar.gz
           if-no-files-found: error

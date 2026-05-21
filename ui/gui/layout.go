@@ -51,7 +51,7 @@ const (
 	RefEastHandY   = 223
 	RefEastHandGap = 3
 
-	// 底牌
+	// 中央牌区
 	RefBottomX   = 230
 	RefBottomY   = 186
 	RefBottomGap = 11
@@ -61,7 +61,7 @@ const (
 	RefActionBtnH = 28
 	RefActionBtnY = 446
 
-	// 亮主面板
+	// 旧选择面板
 	RefBidPanelX      = 396
 	RefBidPanelY      = 170
 	RefBidPanelW      = 194
@@ -74,7 +74,7 @@ const (
 	// 设计字号（参考点）
 	RefFontSize = 10 // pt，比旧 8pt 略大，保证中文有足够像素
 
-	// 亮主面板文字偏移
+	// 旧选择面板文字偏移
 	RefBidTitleX = 18
 	RefBidTitleY = 20
 )

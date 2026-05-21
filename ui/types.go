@@ -83,37 +83,39 @@ type PlayerView struct {
 }
 
 type TableView struct {
-	Phase            UIPhase
-	TrumpSuit        string
-	Dealer           string
-	DealerLevel      string
-	OpponentLevel    string
-	MyTeamLevel      string
-	EnemyTeamLevel   string
-	HandNumber       int
-	LastResult       string
-	TeamScore        [2]int
-	TrickCount       int
-	BottomCards      []CardView
-	CurrentTrick     map[string][]CardView
-	Message          string
-	Buttons          []ButtonSpec
-	BidChoices       []BidChoice
-	Players          [4]PlayerView
-	WaitingForHuman  bool
-	SelectedIdx      map[int]bool
-	NeedSelect       int
-	DiscardCount     int
-	TrickWinner      string
-	TrickPoints      int
-	DealCounts       [4]int
-	DealAnimation    DealAnimationView
-	HintCardIdx      []int
-	CanHint          bool
-	BidderDirection  string // short name: 右/左/上/下 (or --- if no bidder)
-	BidderSuitSymbol string // trump suit symbol: ♦/♥/♠/♣/无主
-	IsMyTeamBidder   bool   // bidder is on Team0 (my team)
-	IsMyTeamDealer   bool   // dealer is on Team0 (my team)
-	NonDealerScore   int    // only non-dealer team's score
-	UpdatedAt        time.Time
+	Phase              UIPhase
+	TrumpSuit          string
+	Dealer             string
+	DealerLevel        string
+	OpponentLevel      string
+	MyTeamLevel        string
+	EnemyTeamLevel     string
+	HandNumber         int
+	LastResult         string
+	TeamScore          [2]int
+	TrickCount         int
+	BottomCards        []CardView
+	CurrentTrick       map[string][]CardView
+	Message            string
+	Buttons            []ButtonSpec
+	BidChoices         []BidChoice
+	Players            [4]PlayerView
+	WaitingForHuman    bool
+	SelectedIdx        map[int]bool
+	NeedSelect         int
+	DiscardCount       int
+	TrickWinner        string
+	TrickPoints        int
+	DealCounts         [4]int
+	DealAnimation      DealAnimationView
+	HintCardIdx        []int
+	CanHint            bool
+	CanPass            bool
+	CurrentPlaySummary string
+	BidderDirection    string // short name: 右/左/上/下 (or --- if no bidder)
+	BidderSuitSymbol   string // trump suit symbol: ♦/♥/♠/♣/无主
+	IsMyTeamBidder     bool   // bidder is on Team0 (my team)
+	IsMyTeamDealer     bool   // dealer is on Team0 (my team)
+	NonDealerScore     int    // only non-dealer team's score
+	UpdatedAt          time.Time
 }

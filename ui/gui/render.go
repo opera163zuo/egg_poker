@@ -11,7 +11,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	xfont "golang.org/x/image/font"
 
-	baseui "github.com/smallnest/upgrade_poker/ui"
+	baseui "github.com/opera163zuo/egg_poker/ui"
 )
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -104,10 +104,10 @@ func (g *GUI) drawInfoBar(screen *ebiten.Image, view baseui.TableView, selected 
 	if dealerText == "" {
 		dealerText = "未定"
 	}
-	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, "主家"+dealerText, redText, whiteBg, blackBorder)
+	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, "先手"+dealerText, redText, whiteBg, blackBorder)
 	y += cellH + gap
 
-	levelText := "本局" + view.DealerLevel
+	levelText := "级牌" + view.DealerLevel
 	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, levelText, redText, whiteBg, blackBorder)
 	y += cellH + gap
 
@@ -122,7 +122,7 @@ func (g *GUI) drawInfoBar(screen *ebiten.Image, view baseui.TableView, selected 
 	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, "我方"+myLevel+" 敌"+enemyLevel, blueText, whiteBg, blackBorder)
 	y += cellH + gap
 
-	scoreText := fmt.Sprintf("%d分", view.NonDealerScore)
+	scoreText := fmt.Sprintf("出完%d人", view.NonDealerScore)
 	g.drawOldStatusBox(screen, boxX, y, cellW, cellH, scoreText, redText, whiteBg, blackBorder)
 }
 
@@ -147,18 +147,25 @@ func (g *GUI) statusLine(view baseui.TableView, selected map[int]bool) string {
 			return msg
 		}
 		if len(view.BidChoices) == 0 {
-			return "叫主阶段，等待玩家亮主..."
+			return "等待开局..."
 		}
-		return "请选择亮主花色"
+		return "等待开局..."
 	case baseui.PhaseDiscard:
-		return fmt.Sprintf("请垫底牌（已选 %d/8） / Enter 扣底", len(selected))
+		return fmt.Sprintf("请选择牌（已选 %d 张）", len(selected))
 	case baseui.PhasePlaying:
 		if view.WaitingForHuman {
 			hint := ""
 			if view.CanHint {
 				hint = " / H 提示"
 			}
-			return fmt.Sprintf("请你出牌（已选 %d 张）%s", len(selected), hint)
+			pass := ""
+			if view.CanPass {
+				pass = " / P 过牌"
+			}
+			return fmt.Sprintf("请你出牌（已选 %d 张）%s%s", len(selected), hint, pass)
+		}
+		if view.CurrentPlaySummary != "" {
+			return "等待其他玩家出牌... 当前：" + view.CurrentPlaySummary
 		}
 		return "等待其他玩家出牌..."
 	case baseui.PhaseWaitTrick:
@@ -242,13 +249,13 @@ func seatRoleChips(pv baseui.PlayerView) []struct {
 		chips = append(chips, struct {
 			label string
 			fill  color.RGBA
-		}{"庄", tintWithAlpha(seatDealerColor, 0xf0)})
+		}{"先", tintWithAlpha(seatDealerColor, 0xf0)})
 	}
 	if pv.IsBidder {
 		chips = append(chips, struct {
 			label string
 			fill  color.RGBA
-		}{"主", tintWithAlpha(seatBidderColor, 0xf0)})
+		}{"完", tintWithAlpha(seatBidderColor, 0xf0)})
 	}
 	if pv.IsThinking {
 		chips = append(chips, struct {
@@ -408,7 +415,7 @@ func (g *GUI) drawCenter(screen *ebiten.Image, view baseui.TableView) {
 		}
 		drawRoundedPanel(screen, tray, g.sc.PXAbsolute(14), 1,
 			tintWithAlpha(panelFillColor, 0xb8), tintWithAlpha(panelBorderColor, 0x7a))
-		g.physText(screen, "底牌",
+		g.physText(screen, "桌面牌",
 			tray.X+g.sc.PXAbsolute(12),
 			tray.Y+g.sc.PXAbsolute(16),
 			hiliteColor)
@@ -449,7 +456,7 @@ func (g *GUI) drawBidRevealRow(screen *ebiten.Image, player baseui.PlayerView, c
 		H: cardH + g.sc.PXAbsolute(30),
 	}
 	border := tintWithAlpha(panelBorderColor, 0x9a)
-	label := "亮主牌"
+	label := "逢人配"
 	if player.IsBidder {
 		border = hiliteColor
 		label = "当前主"
@@ -725,7 +732,7 @@ func (g *GUI) drawSouthGroupBackdrops(screen *ebiten.Image,
 
 func bidSuitSymbol(suit string, isTrump bool) string {
 	if isTrump {
-		return "主牌"
+		return "级牌"
 	}
 	switch suit {
 	case "黑桃":
@@ -790,7 +797,7 @@ func (g *GUI) drawMenuBar(screen *ebiten.Image, view baseui.TableView) {
 	}
 	drawRoundedPanel(screen, titleRect, g.sc.PXAbsolute(12), 1,
 		tintWithAlpha(panelFillColor, 0xe4), tintWithAlpha(panelBorderColor, 0x7a))
-	g.physTextCentered(screen, "升级牌桌", titleRect, hiliteColor)
+	g.physTextCentered(screen, "掼蛋牌桌", titleRect, hiliteColor)
 
 	g.drawTopMenuButton(screen, g.sc.PX(126), g.sc.PX(12),
 		g.sc.PXAbsolute(84), g.sc.PXAbsolute(24),
@@ -851,7 +858,7 @@ func (g *GUI) drawButtons(screen *ebiten.Image, view baseui.TableView, selected 
 
 	if view.Phase == baseui.PhasePlaying && view.WaitingForHuman {
 		btnY := g.southControlsY()
-		totalW := btnW*3 + gap*2
+		totalW := btnW*4 + gap*3
 		startX := g.sc.PX(RefWidth/2) - totalW/2
 		hintLabel := "无提示"
 		if view.CanHint {
@@ -871,13 +878,15 @@ func (g *GUI) drawButtons(screen *ebiten.Image, view baseui.TableView, selected 
 			playLabel, baseui.UIAction{Type: baseui.ActionPlay}, len(selected) > 0, false)
 		g.drawActionButtonPhys(screen, startX+(btnW+gap)*2, btnY, btnW, btnH,
 			cancelLabel, baseui.UIAction{Type: baseui.ActionCancel}, len(selected) > 0, true)
+		g.drawActionButtonPhys(screen, startX+(btnW+gap)*3, btnY, btnW, btnH,
+			"过牌", baseui.UIAction{Type: baseui.ActionPass}, view.CanPass, true)
 	}
 
 	if view.Phase == baseui.PhaseDiscard {
 		btnY := g.southControlsY()
 		totalW := btnW*2 + gap
 		startX := g.sc.PX(RefWidth/2) - totalW/2
-		discardLabel := fmt.Sprintf("扣底 %d/%d", len(selected), view.DiscardCount)
+		discardLabel := fmt.Sprintf("选择 %d/%d", len(selected), view.DiscardCount)
 		cancelLabel := "无选择"
 		if len(selected) > 0 {
 			cancelLabel = "取消选择"
@@ -945,7 +954,7 @@ func (g *GUI) drawActionButtonPhys(screen *ebiten.Image, x, y, w, h int,
 	g.st.mu.Unlock()
 }
 
-// ----- 亮主面板 -----------------------------------------------------------
+// ----- 旧选择面板（掼蛋流程不使用） ---------------------------------------
 
 func (g *GUI) bidSuitButtons(view baseui.TableView) []baseui.BidChoice {
 	choices := make([]baseui.BidChoice, 0, 4)
@@ -1040,7 +1049,7 @@ func (g *GUI) drawBidButtonsPhys(screen *ebiten.Image, view baseui.TableView) {
 	drawRoundedPanel(screen, Rect{X: panelX, Y: panelY, W: panelW, H: panelH},
 		g.sc.PXAbsolute(14), 1, tintWithAlpha(panelFillColor, 0xf2), panelBorderColor)
 
-	title := "亮主"
+	title := "选择"
 	titleX := panelX + (panelW-g.textWidth(title))/2
 	titleY := panelY + g.sc.PXAbsolute(16)
 	g.physText(screen, title, titleX, titleY, hiliteColor)
@@ -1247,7 +1256,7 @@ func (g *GUI) drawWelcomeOverlay(screen *ebiten.Image, view baseui.TableView) {
 	resetFillRect(screen, msgX, msgY, msgW, msgH, messageBgColor)
 	resetStrokeRect(screen, msgX, msgY, msgW, msgH, 2, hiliteColor)
 
-	title := "升级（拖拉机）纸牌游戏"
+	title := "掼蛋纸牌游戏"
 	subtitle := "四副牌 · 从3开始打 · 4人对战"
 	fontSize := g.sc.FontSize()
 
@@ -1336,7 +1345,7 @@ func (g *GUI) drawDiscardOverlay(screen *ebiten.Image, view baseui.TableView,
 
 	textX := g.sc.PX(205)
 	textY := msgY + g.sc.PXAbsolute(24)
-	g.physText(screen, fmt.Sprintf("请垫底牌（已选 %d/8）", len(selected)),
+	g.physText(screen, fmt.Sprintf("已选 %d 张", len(selected)),
 		textX, textY, color.White)
 }
 
@@ -1448,7 +1457,7 @@ func cardTitle(c baseui.CardView) string {
 	return c.Label
 }
 
-// ----- 亮主状态 -----------------------------------------------------------
+// ----- 旧选择状态 ---------------------------------------------------------
 
 func (g *GUI) ensureBidSelectionLocked() {
 	if len(g.st.view.BidChoices) == 0 {

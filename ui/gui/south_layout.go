@@ -3,7 +3,7 @@ package gui
 import (
 	"sort"
 
-	baseui "github.com/smallnest/upgrade_poker/ui"
+	baseui "github.com/opera163zuo/egg_poker/ui"
 )
 
 func (g *GUI) southSlotsAdaptive(cards []baseui.CardView, selected map[int]bool,

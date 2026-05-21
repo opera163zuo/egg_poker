@@ -42,6 +42,9 @@ func AutoActionFromView(view TableView) (UIAction, string, bool) {
 			return UIAction{Type: ActionPlay, CardIdx: indices},
 				fmt.Sprintf("play hint %s", formatIndices(indices)), true
 		}
+		if view.CanPass {
+			return UIAction{Type: ActionPass}, "pass", true
+		}
 	}
 
 	return UIAction{}, "", false
@@ -49,10 +52,11 @@ func AutoActionFromView(view TableView) (UIAction, string, bool) {
 
 // AutoActionKey identifies a waiting point so GUI autoplay submits only once.
 func AutoActionKey(view TableView, action UIAction) string {
-	return fmt.Sprintf("%d|%d|%t|%d|%d|%d|%s|%s|%s|%s|%v|%v",
+	return fmt.Sprintf("%d|%d|%t|%t|%d|%d|%d|%s|%s|%s|%s|%v|%v",
 		view.Phase,
 		view.TrickCount,
 		view.WaitingForHuman,
+		view.CanPass,
 		view.DiscardCount,
 		len(view.BidChoices),
 		len(view.Buttons),

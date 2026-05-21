@@ -8,7 +8,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
-	baseui "github.com/smallnest/upgrade_poker/ui"
+	baseui "github.com/opera163zuo/egg_poker/ui"
 )
 
 var (
@@ -280,14 +280,14 @@ func (g *GUI) drawTableHUD(screen *ebiten.Image, view baseui.TableView) {
 		fill   color.RGBA
 		border color.RGBA
 	}{
-		{text: "主牌 " + g.trumpStatusText(view), fill: tintWithAlpha(panelMutedColor, 0xf0), border: tintWithAlpha(panelBorderColor, 0xb8)},
-		{text: "主家 " + g.dealerStatusText(view), fill: tintWithAlpha(seatBadgeColor, 0xf0), border: tintWithAlpha(seatBidderColor, 0xb8)},
-		{text: "当前 " + g.levelStatusText(view.DealerLevel), fill: tintWithAlpha(color.RGBA{0x39, 0x28, 0x16, 0xf0}, 0xf0), border: tintWithAlpha(seatDealerColor, 0xb8)},
+		{text: "逢配 " + g.trumpStatusText(view), fill: tintWithAlpha(panelMutedColor, 0xf0), border: tintWithAlpha(panelBorderColor, 0xb8)},
+		{text: "先手 " + g.dealerStatusText(view), fill: tintWithAlpha(seatBadgeColor, 0xf0), border: tintWithAlpha(seatBidderColor, 0xb8)},
+		{text: "级牌 " + g.levelStatusText(view.DealerLevel), fill: tintWithAlpha(color.RGBA{0x39, 0x28, 0x16, 0xf0}, 0xf0), border: tintWithAlpha(seatDealerColor, 0xb8)},
 		{text: "第 " + g.scoreStatusText(view.HandNumber) + " 局", fill: tintWithAlpha(color.RGBA{0x18, 0x24, 0x29, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0x8c, 0xa9, 0xae, 0xb8}, 0xb8)},
 		{text: "我方 " + g.levelStatusText(view.MyTeamLevel), fill: tintWithAlpha(color.RGBA{0x1f, 0x23, 0x34, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0x8b, 0xa9, 0xd9, 0xb8}, 0xb8)},
 		{text: "敌方 " + g.levelStatusText(view.EnemyTeamLevel), fill: tintWithAlpha(color.RGBA{0x1f, 0x23, 0x34, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0xd9, 0x9a, 0x8b, 0xb8}, 0xb8)},
-		{text: "闲分 " + g.scoreStatusText(view.NonDealerScore), fill: tintWithAlpha(color.RGBA{0x2c, 0x20, 0x16, 0xf0}, 0xf0), border: tintWithAlpha(hiliteColor, 0xb0)},
-		{text: "第 " + g.scoreStatusText(view.TrickCount+1) + " 墩", fill: tintWithAlpha(color.RGBA{0x18, 0x24, 0x29, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0x8c, 0xa9, 0xae, 0xb8}, 0xb8)},
+		{text: "出完 " + g.scoreStatusText(view.NonDealerScore), fill: tintWithAlpha(color.RGBA{0x2c, 0x20, 0x16, 0xf0}, 0xf0), border: tintWithAlpha(hiliteColor, 0xb0)},
+		{text: "第 " + g.scoreStatusText(view.TrickCount+1) + " 轮", fill: tintWithAlpha(color.RGBA{0x18, 0x24, 0x29, 0xf0}, 0xf0), border: tintWithAlpha(color.RGBA{0x8c, 0xa9, 0xae, 0xb8}, 0xb8)},
 	}
 
 	for i, chip := range chips {
@@ -311,7 +311,7 @@ func (g *GUI) drawProgressBanner(screen *ebiten.Image, view baseui.TableView) {
 	y := g.sc.PX(RefMenuBarH + 4)
 	w := g.sc.PXAbsolute(500)
 	h := g.sc.PXAbsolute(42)
-	text := fmt.Sprintf("升级进度  第%d局  主家 %s  我方 %s  敌方 %s  当前打 %s",
+	text := fmt.Sprintf("掼蛋进度  第%d局  先手 %s  我方 %s  敌方 %s  当前级牌 %s",
 		view.HandNumber,
 		g.dealerStatusText(view),
 		g.levelStatusText(view.MyTeamLevel),
@@ -363,13 +363,12 @@ func (g *GUI) drawCardRowCentered(screen *ebiten.Image, cards []baseui.CardView,
 }
 
 func (g *GUI) trumpStatusText(view baseui.TableView) string {
-	if (view.BidderDirection == "" || view.BidderDirection == "---") &&
-		view.Phase == baseui.PhaseBidding && len(view.Buttons) == 0 {
-		return "未定"
-	}
 	switch view.BidderSuitSymbol {
 	case "":
-		return "未定"
+		if view.DealerLevel == "" {
+			return "♥2"
+		}
+		return "♥" + view.DealerLevel
 	case "🃏":
 		return "无主"
 	default:

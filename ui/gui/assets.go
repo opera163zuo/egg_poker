@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	embeddedassets "github.com/smallnest/upgrade_poker/assets"
+	embeddedassets "github.com/opera163zuo/egg_poker/assets"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/font/opentype"
